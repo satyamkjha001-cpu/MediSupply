@@ -1,13 +1,13 @@
+
 import dbPool from '../../config/database.js';
 
 import AppError from '../../utils/app-error.js';
 import { HTTP_STATUS } from '../../utils/constants.js';
 
-/* -------------------------------------------------------------------------- */
-/*                                  Constants                                 */
-/* -------------------------------------------------------------------------- */
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
 
-// Columns returned for every organization query
 const ORGANIZATION_COLUMNS = `
     id,
     name,
@@ -18,123 +18,228 @@ const ORGANIZATION_COLUMNS = `
     updated_at
 `;
 
-// Fields that are allowed to be modified through an update
-const ALLOWED_UPDATE_FIELDS = ['name', 'email', 'phone', 'address'];
+const ALLOWED_UPDATE_FIELDS = [
+    'name',
+    'email',
+    'phone',
+    'address'
+];
 
-// Fields that can be used for sorting (whitelist prevents SQL injection)
-const ALLOWED_SORT_COLUMNS = ['id', 'name', 'email', 'created_at', 'updated_at'];
+const ALLOWED_SORT_COLUMNS = [
+    'id',
+    'name',
+    'email',
+    'created_at',
+    'updated_at'
+];
 
-// Fields that can be used for filtering (whitelist prevents SQL injection)
-const ALLOWED_FILTER_FIELDS = ['name', 'email'];
+const ALLOWED_FILTER_FIELDS = [
+    'name',
+    'email'
+];
 
-// Pagination defaults
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 100;
 
-// PostgreSQL error codes we translate into friendly API errors
+// PostgreSQL BIGINT maximum value
+const MAX_BIGINT = '9223372036854775807';
+const ID_REGEX = /^[1-9]\d*$/;
+
+// PostgreSQL error codes
 const PG_UNIQUE_VIOLATION = '23505';
 const PG_FOREIGN_KEY_VIOLATION = '23503';
 
-/* -------------------------------------------------------------------------- */
-/*                               Helper functions                             */
-/* -------------------------------------------------------------------------- */
+// ---------------------------------------------------------------------------
+// Helper Functions
+// ---------------------------------------------------------------------------
 
-/**
- * Normalizes page/limit values into safe integers and computes the offset.
- * Falls back to defaults for missing or invalid input and caps the limit.
- */
-const getPagination = (options = {}) => {
-    const page = Math.max(1, parseInt(options.page, 10) || DEFAULT_PAGE);
-    const limit = Math.min(
-        MAX_LIMIT,
-        Math.max(1, parseInt(options.limit, 10) || DEFAULT_LIMIT)
-    );
+// Create application errors
+const createError = (message, status, code) =>
+    new AppError(message, status, code);
 
-    return { page, limit, offset: (page - 1) * limit };
+// Validate PostgreSQL BIGINT ID without converting it to Number
+const validateId = (id) => {
+    const value = String(id);
+
+    const isTooLarge =
+        value.length > MAX_BIGINT.length ||
+        (
+            value.length === MAX_BIGINT.length &&
+            value > MAX_BIGINT
+        );
+
+    if (!ID_REGEX.test(value) || isTooLarge) {
+        throw createError(
+            'Invalid organization ID',
+            HTTP_STATUS.BAD_REQUEST,
+            'INVALID_ID'
+        );
+    }
+
+    return value;
 };
 
-/**
- * Escapes LIKE/ILIKE wildcard characters (%, _ and \) so that user input is
- * matched literally instead of acting as a pattern.
- */
+// Validate and normalize pagination
+const getPagination = (options = {}) => {
+    const parseValue = (value, defaultValue, field) => {
+        if (value === undefined || value === null || value === '') {
+            return defaultValue;
+        }
+
+        const stringValue = String(value);
+
+        if (!/^[1-9]\d*$/.test(stringValue)) {
+            throw createError(
+                `Invalid pagination parameter: ${field}`,
+                HTTP_STATUS.BAD_REQUEST,
+                'INVALID_PAGINATION'
+            );
+        }
+
+        const number = Number(stringValue);
+
+        if (!Number.isSafeInteger(number)) {
+            throw createError(
+                `Pagination parameter ${field} is too large`,
+                HTTP_STATUS.BAD_REQUEST,
+                'INVALID_PAGINATION'
+            );
+        }
+
+        return number;
+    };
+
+    const page = parseValue(options.page, DEFAULT_PAGE, 'page');
+
+    const requestedLimit = parseValue(
+        options.limit,
+        DEFAULT_LIMIT,
+        'limit'
+    );
+
+    const limit = Math.min(requestedLimit, MAX_LIMIT);
+    const offset = (page - 1) * limit;
+
+    if (!Number.isSafeInteger(offset)) {
+        throw createError(
+            'Requested page is too large',
+            HTTP_STATUS.BAD_REQUEST,
+            'INVALID_PAGINATION'
+        );
+    }
+
+    return {
+        page,
+        limit,
+        offset
+    };
+};
+
+// Escape SQL LIKE wildcard characters
 const escapeLikePattern = (value) =>
     String(value).replace(/[\\%_]/g, '\\$&');
 
-/**
- * Validates the sort column and order against whitelists and returns a safe
- * ORDER BY clause. "id" is always added as a tie-breaker so pagination
- * results stay stable when many rows share the same sort value.
- */
+// Validate sorting fields and order
 const buildOrderByClause = (sortBy = 'id', order = 'ASC') => {
-    if (!ALLOWED_SORT_COLUMNS.includes(sortBy)) {
-        throw new AppError(
+    if (
+        typeof sortBy !== 'string' ||
+        !ALLOWED_SORT_COLUMNS.includes(sortBy)
+    ) {
+        throw createError(
             'Invalid sorting field',
             HTTP_STATUS.BAD_REQUEST,
             'INVALID_SORT_FIELD'
         );
     }
 
-    const sortOrder = String(order).toUpperCase();
-
-    if (!['ASC', 'DESC'].includes(sortOrder)) {
-        throw new AppError(
+    if (
+        typeof order !== 'string' ||
+        !['ASC', 'DESC'].includes(order.toUpperCase())
+    ) {
+        throw createError(
             'Invalid sorting order',
             HTTP_STATUS.BAD_REQUEST,
             'INVALID_SORT_ORDER'
         );
     }
 
+    const sortOrder = order.toUpperCase();
+
+    // ID provides stable ordering when multiple records have equal values
     return sortBy === 'id'
         ? `ORDER BY id ${sortOrder}`
         : `ORDER BY ${sortBy} ${sortOrder}, id ASC`;
 };
 
-/**
- * Builds the AppError thrown when an organization does not exist.
- */
+// Build not-found error
 const buyerNotFoundError = (id) =>
-    new AppError(
+    createError(
         `Buyer organization with ID ${id} not found`,
         HTTP_STATUS.NOT_FOUND,
         'BUYER_NOT_FOUND'
     );
 
-/* -------------------------------------------------------------------------- */
-/*                                  Services                                  */
-/* -------------------------------------------------------------------------- */
+// Handle duplicate email errors
+const handleDatabaseError = (error) => {
+    if (error.code === PG_UNIQUE_VIOLATION) {
+        throw createError(
+            'An organization with this email already exists',
+            HTTP_STATUS.CONFLICT,
+            'BUYER_ALREADY_EXISTS'
+        );
+    }
 
-// 1. Create buyer organization
+    if (error.code === PG_FOREIGN_KEY_VIOLATION) {
+        throw createError(
+            'Cannot delete this organization because it is referenced by other records',
+            HTTP_STATUS.CONFLICT,
+            'BUYER_IN_USE'
+        );
+    }
+
+    throw error;
+};
+
+// ---------------------------------------------------------------------------
+// 1. Create Buyer
+// ---------------------------------------------------------------------------
+
 const createBuyerService = async (data) => {
     const { name, email, phone, address } = data;
 
     const query = `
-        INSERT INTO organizations (name, email, phone, address)
+        INSERT INTO organizations (
+            name,
+            email,
+            phone,
+            address
+        )
         VALUES ($1, $2, $3, $4)
         RETURNING ${ORGANIZATION_COLUMNS}
     `;
 
-    // Optional fields are stored as NULL when not provided
-    const values = [name, email, phone ?? null, address ?? null];
+    const values = [
+        name,
+        email,
+        phone ?? null,
+        address ?? null
+    ];
 
     try {
         const result = await dbPool.query(query, values);
+
         return result.rows[0];
+
     } catch (error) {
-        // Duplicate value on a unique column (e.g. email)
-        if (error.code === PG_UNIQUE_VIOLATION) {
-            throw new AppError(
-                'A buyer organization with this email already exists',
-                HTTP_STATUS.CONFLICT,
-                'BUYER_ALREADY_EXISTS'
-            );
-        }
-        throw error;
+        handleDatabaseError(error);
     }
 };
 
+// ---------------------------------------------------------------------------
+// 2. Get All Buyers
+// ---------------------------------------------------------------------------
 
-// 2. Get all buyer organizations
 const getAllBuyersService = async () => {
     const query = `
         SELECT ${ORGANIZATION_COLUMNS}
@@ -147,52 +252,71 @@ const getAllBuyersService = async () => {
     return result.rows;
 };
 
+// ---------------------------------------------------------------------------
+// 3. Get Buyer By ID
+// ---------------------------------------------------------------------------
 
-// 3. Get buyer organization by ID
 const getBuyerByIdService = async (id) => {
+    const validId = validateId(id);
+
     const query = `
         SELECT ${ORGANIZATION_COLUMNS}
         FROM organizations
         WHERE id = $1
     `;
 
-    const result = await dbPool.query(query, [id]);
+    const result = await dbPool.query(query, [validId]);
 
     if (result.rowCount === 0) {
-        throw buyerNotFoundError(id);
+        throw buyerNotFoundError(validId);
     }
 
     return result.rows[0];
 };
 
+// ---------------------------------------------------------------------------
+// 4. Update Buyer
+// ---------------------------------------------------------------------------
 
-// 4. Update buyer organization
 const updateBuyerService = async (id, data = {}) => {
-    // Keep only whitelisted fields that actually have a value.
-    // Whitelisting guarantees column names are never user-controlled.
-    const fields = Object.keys(data).filter(
-        (field) =>
-            ALLOWED_UPDATE_FIELDS.includes(field) && data[field] !== undefined
+    const validId = validateId(id);
+
+    const fields = Object.keys(data);
+
+    // Reject unknown update fields
+    const invalidFields = fields.filter(
+        (field) => !ALLOWED_UPDATE_FIELDS.includes(field)
     );
 
+    if (invalidFields.length > 0) {
+        throw createError(
+            `Invalid update fields: ${invalidFields.join(', ')}`,
+            HTTP_STATUS.BAD_REQUEST,
+            'INVALID_UPDATE_FIELDS'
+        );
+    }
+
     if (fields.length === 0) {
-        throw new AppError(
-            'No valid fields provided for update',
+        throw createError(
+            'At least one field is required for update',
             HTTP_STATUS.BAD_REQUEST,
             'NO_VALID_UPDATE_FIELDS'
         );
     }
 
-    // Build "column = $n" pairs; values stay parameterized
-    const setClauses = fields.map((field, index) => `${field} = $${index + 1}`);
+    // Build parameterized SET clauses
+    const setClauses = fields.map(
+        (field, index) => `${field} = $${index + 1}`
+    );
+
     const values = fields.map((field) => data[field]);
 
-    // The ID is the last parameter, used in the WHERE clause
-    values.push(id);
+    values.push(validId);
 
     const query = `
         UPDATE organizations
-        SET ${setClauses.join(', ')},
+        SET
+            ${setClauses.join(', ')},
             updated_at = CURRENT_TIMESTAMP
         WHERE id = $${values.length}
         RETURNING ${ORGANIZATION_COLUMNS}
@@ -202,26 +326,23 @@ const updateBuyerService = async (id, data = {}) => {
         const result = await dbPool.query(query, values);
 
         if (result.rowCount === 0) {
-            throw buyerNotFoundError(id);
+            throw buyerNotFoundError(validId);
         }
 
         return result.rows[0];
+
     } catch (error) {
-        // Updating to a value that already exists on a unique column
-        if (error.code === PG_UNIQUE_VIOLATION) {
-            throw new AppError(
-                'A buyer organization with this email already exists',
-                HTTP_STATUS.CONFLICT,
-                'BUYER_ALREADY_EXISTS'
-            );
-        }
-        throw error;
+        handleDatabaseError(error);
     }
 };
 
+// ---------------------------------------------------------------------------
+// 5. Delete Buyer
+// ---------------------------------------------------------------------------
 
-// 5. Delete buyer organization
 const deleteBuyerService = async (id) => {
+    const validId = validateId(id);
+
     const query = `
         DELETE FROM organizations
         WHERE id = $1
@@ -229,66 +350,83 @@ const deleteBuyerService = async (id) => {
     `;
 
     try {
-        const result = await dbPool.query(query, [id]);
+        const result = await dbPool.query(query, [validId]);
 
         if (result.rowCount === 0) {
-            throw buyerNotFoundError(id);
+            throw buyerNotFoundError(validId);
         }
 
         return result.rows[0];
+
     } catch (error) {
-        // Organization is still referenced by other tables (orders, users, etc.)
-        if (error.code === PG_FOREIGN_KEY_VIOLATION) {
-            throw new AppError(
-                'Cannot delete this buyer organization because it is referenced by other records',
-                HTTP_STATUS.CONFLICT,
-                'BUYER_IN_USE'
-            );
-        }
-        throw error;
+        handleDatabaseError(error);
     }
 };
 
+// ---------------------------------------------------------------------------
+// 6. Check Buyer Existence
+// ---------------------------------------------------------------------------
 
-// 6. Check whether an organization exists
 const buyerExists = async (id) => {
+    const validId = validateId(id);
+
     const query = `
-        SELECT 1
-        FROM organizations
-        WHERE id = $1
-        LIMIT 1
+        SELECT EXISTS (
+            SELECT 1
+            FROM organizations
+            WHERE id = $1
+        ) AS exists
     `;
 
-    const result = await dbPool.query(query, [id]);
+    const result = await dbPool.query(query, [validId]);
 
-    return result.rowCount > 0;
+    return result.rows[0].exists;
 };
 
+// ---------------------------------------------------------------------------
+// 7. Search Buyers
+// ---------------------------------------------------------------------------
 
-// 7. Search buyer organizations (paginated)
 const searchBuyersService = async (searchTerm, options = {}) => {
+    if (
+        typeof searchTerm !== 'string' ||
+        searchTerm.trim() === ''
+    ) {
+        throw createError(
+            'Search term is required',
+            HTTP_STATUS.BAD_REQUEST,
+            'MISSING_SEARCH_TERM'
+        );
+    }
+
     const { limit, offset } = getPagination(options);
 
-    // Escape wildcards so "%" or "_" typed by the user are matched literally
-    const pattern = `%${escapeLikePattern(searchTerm ?? '')}%`;
+    const pattern = `%${escapeLikePattern(searchTerm.trim())}%`;
 
     const query = `
         SELECT ${ORGANIZATION_COLUMNS}
         FROM organizations
-        WHERE name ILIKE $1
-           OR email ILIKE $1
-           OR phone ILIKE $1
+        WHERE
+            name ILIKE $1 ESCAPE E'\\\\'
+            OR email ILIKE $1 ESCAPE E'\\\\'
+            OR phone ILIKE $1 ESCAPE E'\\\\'
         ORDER BY id ASC
-        LIMIT $2 OFFSET $3
+        LIMIT $2
+        OFFSET $3
     `;
 
-    const result = await dbPool.query(query, [pattern, limit, offset]);
+    const result = await dbPool.query(
+        query,
+        [pattern, limit, offset]
+    );
 
     return result.rows;
 };
 
+// ---------------------------------------------------------------------------
+// 8. Filter Buyers
+// ---------------------------------------------------------------------------
 
-// 8. Filter buyer organizations (paginated)
 const filterBuyersService = async (filters = {}, options = {}) => {
     const { limit, offset } = getPagination(options);
 
@@ -296,25 +434,39 @@ const filterBuyersService = async (filters = {}, options = {}) => {
     const values = [];
 
     for (const [field, value] of Object.entries(filters)) {
-        // Ignore unknown fields and empty values
-        if (
-            !ALLOWED_FILTER_FIELDS.includes(field) ||
-            value === undefined ||
-            value === null ||
-            String(value).trim() === ''
-        ) {
+        if (!ALLOWED_FILTER_FIELDS.includes(field)) {
+            throw createError(
+                `Invalid filter field: ${field}`,
+                HTTP_STATUS.BAD_REQUEST,
+                'INVALID_FILTER_FIELD'
+            );
+        }
+
+        if (value === undefined || value === null || value === '') {
             continue;
         }
 
-        values.push(`%${escapeLikePattern(String(value).trim())}%`);
-        conditions.push(`${field} ILIKE $${values.length}`);
+        if (typeof value !== 'string') {
+            throw createError(
+                `Invalid filter value for ${field}`,
+                HTTP_STATUS.BAD_REQUEST,
+                'INVALID_FILTER_VALUE'
+            );
+        }
+
+        values.push(
+            `%${escapeLikePattern(value.trim())}%`
+        );
+
+        conditions.push(
+            `${field} ILIKE $${values.length} ESCAPE E'\\\\'`
+        );
     }
 
     const whereClause = conditions.length
         ? `WHERE ${conditions.join(' AND ')}`
         : '';
 
-    // LIMIT and OFFSET parameters come after the filter parameters
     values.push(limit, offset);
 
     const query = `
@@ -331,10 +483,14 @@ const filterBuyersService = async (filters = {}, options = {}) => {
     return result.rows;
 };
 
+// ---------------------------------------------------------------------------
+// 9. Get Sorted Buyers
+// ---------------------------------------------------------------------------
 
-// 9. Get buyer organizations sorted by a given field
-const getBuyersSortedService = async (sortBy = 'id', order = 'ASC') => {
-    // Throws a 400 error if the field or order is invalid
+const getBuyersSortedService = async (
+    sortBy = 'id',
+    order = 'ASC'
+) => {
     const orderByClause = buildOrderByClause(sortBy, order);
 
     const query = `
@@ -348,27 +504,45 @@ const getBuyersSortedService = async (sortBy = 'id', order = 'ASC') => {
     return result.rows;
 };
 
+// ---------------------------------------------------------------------------
+// 10. Advanced Buyer Search
+// ---------------------------------------------------------------------------
 
-// 10. Advanced search (search + sort + pagination + total count)
 const searchBuyersAdvancedService = async (options = {}) => {
-    const { searchTerm, sortBy = 'id', order = 'ASC' } = options;
+    const {
+        searchTerm,
+        sortBy = 'id',
+        order = 'ASC'
+    } = options;
 
     const { page, limit, offset } = getPagination(options);
 
-    // Validate sorting first so we fail fast before touching the database
     const orderByClause = buildOrderByClause(sortBy, order);
 
     const conditions = [];
     const values = [];
 
-    if (searchTerm) {
-        values.push(`%${escapeLikePattern(searchTerm)}%`);
+    if (searchTerm !== undefined && searchTerm !== null) {
+        if (
+            typeof searchTerm !== 'string' ||
+            searchTerm.trim() === ''
+        ) {
+            throw createError(
+                'Search term is invalid',
+                HTTP_STATUS.BAD_REQUEST,
+                'INVALID_SEARCH_TERM'
+            );
+        }
+
+        values.push(
+            `%${escapeLikePattern(searchTerm.trim())}%`
+        );
 
         conditions.push(`
             (
-                name ILIKE $${values.length}
-                OR email ILIKE $${values.length}
-                OR phone ILIKE $${values.length}
+                name ILIKE $${values.length} ESCAPE E'\\\\'
+                OR email ILIKE $${values.length} ESCAPE E'\\\\'
+                OR phone ILIKE $${values.length} ESCAPE E'\\\\'
             )
         `);
     }
@@ -377,17 +551,21 @@ const searchBuyersAdvancedService = async (options = {}) => {
         ? `WHERE ${conditions.join(' AND ')}`
         : '';
 
-    // Total number of matching rows (used for pagination metadata)
+    // Get total matching records
     const countQuery = `
         SELECT COUNT(*) AS total
         FROM organizations
         ${whereClause}
     `;
 
-    const countResult = await dbPool.query(countQuery, values);
+    const countResult = await dbPool.query(
+        countQuery,
+        values
+    );
+
     const total = Number(countResult.rows[0].total);
 
-    // Page of results; LIMIT and OFFSET follow the search parameters
+    // Get paginated records
     const dataValues = [...values, limit, offset];
 
     const dataQuery = `
@@ -399,10 +577,14 @@ const searchBuyersAdvancedService = async (options = {}) => {
         OFFSET $${dataValues.length}
     `;
 
-    const result = await dbPool.query(dataQuery, dataValues);
+    const result = await dbPool.query(
+        dataQuery,
+        dataValues
+    );
 
     return {
         buyers: result.rows,
+
         pagination: {
             page,
             limit,
@@ -412,8 +594,10 @@ const searchBuyersAdvancedService = async (options = {}) => {
     };
 };
 
+// ---------------------------------------------------------------------------
+// 11. Get Total Buyers Count
+// ---------------------------------------------------------------------------
 
-// 11. Get total organization count
 const getBuyersCountService = async () => {
     const query = `
         SELECT COUNT(*) AS total
@@ -425,6 +609,9 @@ const getBuyersCountService = async () => {
     return Number(result.rows[0].total);
 };
 
+// ---------------------------------------------------------------------------
+// Exports
+// ---------------------------------------------------------------------------
 
 export {
     createBuyerService,

@@ -1,3 +1,4 @@
+
 import { Router } from 'express';
 
 import {
@@ -13,62 +14,122 @@ import {
     getBuyersCount
 } from './buyer.controller.js';
 
-// Uncomment and adjust the paths to match your project
-// import { authenticate, authorize } from '../../middlewares/auth.middleware.js';
+import {
+    validateBuyerId,
+    validateCreateBuyer,
+    validateUpdateBuyer,
+    validateBuyerExists,
+    validateSearchBuyerQuery,
+    validateSortBuyerQuery
+} from './buyer.validator.js';
+
+// Authentication middleware (enable when auth module is ready)
+// import {
+//     authenticate,
+//     authorize
+// } from '../../middlewares/auth.middleware.js';
 
 const router = Router();
 
-/* -------------------------------------------------------------------------- */
-/*                                Global middleware                           */
-/* -------------------------------------------------------------------------- */
+// ---------------------------------------------------------------------------
+// Global Middleware
+// ---------------------------------------------------------------------------
 
-// Require a logged-in user for every organization route
+// Apply authentication to all buyer routes when authentication is ready.
 // router.use(authenticate);
 
-/* -------------------------------------------------------------------------- */
-/*                      Fixed paths (must come before "/:id")                 */
-/* -------------------------------------------------------------------------- */
+// ---------------------------------------------------------------------------
+// Fixed Routes
+// These routes must be defined before /:id.
+// ---------------------------------------------------------------------------
 
-// GET /search?q=term&page=1&limit=10
-router.get('/search', searchBuyers);
+// GET /buyers/search?q=apollo
+router.get(
+    '/search',
+    validateSearchBuyerQuery,
+    searchBuyers
+);
 
-// GET /filter?name=acme&email=@acme.com&page=1&limit=10
-router.get('/filter', filterBuyers);
+// GET /buyers/filter?name=apollo&email=gmail.com
+router.get(
+    '/filter',
+    filterBuyers
+);
 
-// GET /sorted?sortBy=name&order=desc
-router.get('/sorted', getBuyersSorted);
+// GET /buyers/sorted?sortBy=name&order=ASC
+router.get(
+    '/sorted',
+    validateSortBuyerQuery,
+    getBuyersSorted
+);
 
-// GET /advanced-search?q=term&sortBy=name&order=asc&page=1&limit=10
-router.get('/advanced-search', searchBuyersAdvanced);
+// GET /buyers/advanced-search?q=apollo&sortBy=name&order=ASC
+router.get(
+    '/advanced-search',
+    validateSearchBuyerQuery,
+    validateSortBuyerQuery,
+    searchBuyersAdvanced
+);
 
-// GET /count
-router.get('/count', getBuyersCount);
+// GET /buyers/count
+router.get(
+    '/count',
+    getBuyersCount
+);
 
-/* -------------------------------------------------------------------------- */
-/*                               Collection routes                            */
-/* -------------------------------------------------------------------------- */
+// ---------------------------------------------------------------------------
+// Collection Routes
+// ---------------------------------------------------------------------------
 
+// GET /buyers
+// POST /buyers
 router
     .route('/')
-    // GET /  -> list all buyer organizations
     .get(getAllBuyers)
-    // POST / -> create a buyer organization
-    .post(createBuyer);
+    .post(
+        validateCreateBuyer,
+        createBuyer
+    );
 
-/* -------------------------------------------------------------------------- */
-/*                               Single-item routes                           */
-/* -------------------------------------------------------------------------- */
+// ---------------------------------------------------------------------------
+// Single Buyer Routes
+// ---------------------------------------------------------------------------
+
+// GET /buyers/:id
+// PUT /buyers/:id
+// PATCH /buyers/:id
+// DELETE /buyers/:id
 
 router
     .route('/:id')
-    // GET /:id    -> get one buyer organization
-    .get(getBuyerById)
-    // PUT /:id    -> update a buyer organization
-    .put(updateBuyer)
-    // PATCH /:id  -> partial update (same handler, only sent fields change)
-    .patch(updateBuyer)
-    // DELETE /:id -> delete a buyer organization
-    // Consider restricting this: .delete(authorize('admin'), deleteBuyer)
-    .delete(deleteBuyer);
+
+    .get(
+        validateBuyerId,
+        getBuyerById
+    )
+
+    .put(
+        validateBuyerId,
+        validateBuyerExists,
+        validateUpdateBuyer,
+        updateBuyer
+    )
+
+    .patch(
+        validateBuyerId,
+        validateBuyerExists,
+        validateUpdateBuyer,
+        updateBuyer
+    )
+
+    .delete(
+        validateBuyerId,
+        validateBuyerExists,
+        deleteBuyer
+    );
+
+// ---------------------------------------------------------------------------
+// Export Router
+// ---------------------------------------------------------------------------
 
 export default router;
