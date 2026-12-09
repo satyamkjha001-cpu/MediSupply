@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { X } from "lucide-react";
 
 export interface DialogProps {
@@ -8,6 +8,7 @@ export interface DialogProps {
   onClose: () => void;
   title: string;
   description?: string;
+  role?: "dialog" | "alertdialog";
   children: React.ReactNode;
 }
 
@@ -16,8 +17,12 @@ export function Dialog({
   onClose,
   title,
   description,
+  role = "dialog",
   children,
 }: DialogProps) {
+  const titleId = useId();
+  const descriptionId = useId();
+
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
@@ -32,18 +37,24 @@ export function Dialog({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-      role="dialog"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      role={role}
       aria-modal="true"
-      aria-labelledby="dialog-title"
+      aria-labelledby={titleId}
+      aria-describedby={description ? descriptionId : undefined}
     >
       <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl">
         <div className="flex items-start justify-between border-b border-slate-100 px-6 py-4">
           <div>
-            <h2 id="dialog-title" className="text-base font-semibold text-slate-900">
+            <h2 id={titleId} className="text-base font-semibold text-slate-900">
               {title}
             </h2>
             {description && (
-              <p className="mt-1 text-sm text-slate-500">{description}</p>
+              <p id={descriptionId} className="mt-1 text-sm text-slate-500">
+                {description}
+              </p>
             )}
           </div>
           <button

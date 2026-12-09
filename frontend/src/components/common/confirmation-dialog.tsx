@@ -27,7 +27,13 @@ export function ConfirmationDialog({
   destructive = true,
 }: ConfirmationDialogProps) {
   return (
-    <Dialog open={open} onClose={onClose} title={title} description={description}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={title}
+      description={description}
+      role="alertdialog"
+    >
       <div className="flex items-center justify-end gap-3 pt-2">
         <Button variant="outline" onClick={onClose} disabled={isLoading}>
           {cancelLabel}

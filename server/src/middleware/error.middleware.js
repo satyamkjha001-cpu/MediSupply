@@ -23,6 +23,14 @@ const errorMiddleware = (err, req, res, next) => {
         );
     }
 
+    else if (err.code === '22P02') {
+        error = new AppError(
+            'Invalid request value.',
+            HTTP_STATUS.BAD_REQUEST,
+            'INVALID_REQUEST_VALUE'
+        );
+    }
+
     const isProduction = process.env.NODE_ENV === 'production';
     const statusCode =
         error.statusCode || HTTP_STATUS.INTERNAL_SERVER_ERROR;

@@ -47,34 +47,7 @@ const badRequest = (res, errorCode, message) => {
     });
 };
 
-const isEmpty = (value) =>
-    value === undefined ||
-    value === null ||
-    value === '';
 
-const isValidBody = (body) =>
-    body !== null &&
-    typeof body === 'object' &&
-    !Array.isArray(body);
-
-const isValidName = (value) =>
-    typeof value === 'string' &&
-    value.trim().length >= NAME_MIN &&
-    value.trim().length <= NAME_MAX;
-
-const isValidEmail = (value) =>
-    typeof value === 'string' &&
-    value.trim().length <= EMAIL_MAX &&
-    EMAIL_REGEX.test(value.trim());
-
-const isValidPhone = (value) =>
-    typeof value === 'string' &&
-    PHONE_REGEX.test(value.trim());
-
-const isValidAddress = (value) =>
-    typeof value === 'string' &&
-    value.trim().length >= ADDRESS_MIN &&
-    value.trim().length <= ADDRESS_MAX;
 
 // ---------------------------------------------------------------------------
 // Validation Error Messages

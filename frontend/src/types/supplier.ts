@@ -1,12 +1,12 @@
-import type { VerificationStatus } from "./common";
+import type { ResourceId, VerificationStatus } from "./common";
 
 export interface Supplier {
-  id: number;
+  id: ResourceId;
   name: string;
   email: string;
   phone: string | null;
   address: string | null;
-  verification_id: number;
+  verification_id: ResourceId;
   role_type: "supplier";
   verification_status: VerificationStatus;
   submitted_at: string;
@@ -17,7 +17,7 @@ export interface Supplier {
 }
 
 export interface CreateSupplierPayload {
-  organization_id?: number;
+  organization_id?: ResourceId;
   name?: string;
   email?: string;
   phone?: string | null;
@@ -32,9 +32,9 @@ export interface UpdateSupplierPayload {
 }
 
 export interface SupplierProductListing {
-  id: number;
-  supplier_organization_id: number;
-  product_id: number;
+  id: ResourceId;
+  supplier_organization_id: ResourceId;
+  product_id: ResourceId;
   product_name: string;
   generic_name: string | null;
   manufacturer: string | null;
@@ -52,7 +52,7 @@ export interface SupplierProductListing {
 }
 
 export interface AddSupplierProductPayload {
-  product_id: number;
+  product_id: ResourceId;
   supplier_sku?: string | null;
   price?: number | null;
   currency?: string;

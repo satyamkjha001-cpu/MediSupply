@@ -29,9 +29,21 @@ export function Dropdown({
 
   return (
     <div ref={ref} className="relative inline-block">
-      <div onClick={() => setOpen((prev) => !prev)}>{trigger}</div>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setOpen(false);
+        }}
+        className="inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+      >
+        {trigger}
+      </button>
       {open && (
         <div
+          role="menu"
           onClick={() => setOpen(false)}
           className={cn(
             "absolute z-40 mt-2 min-w-44 rounded-lg border border-slate-200 bg-white py-1 shadow-lg",

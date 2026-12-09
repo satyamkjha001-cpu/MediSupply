@@ -1,3 +1,5 @@
+import type { ResourceId } from "./common";
+
 export type DosageForm =
   | "tablet"
   | "capsule"
@@ -17,7 +19,7 @@ export type DosageForm =
   | "other";
 
 export interface Product {
-  id: number;
+  id: ResourceId;
   name: string;
   generic_name: string | null;
   manufacturer: string | null;

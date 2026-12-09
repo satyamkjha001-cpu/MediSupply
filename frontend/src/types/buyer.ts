@@ -1,5 +1,7 @@
+import type { ResourceId } from "./common";
+
 export interface Buyer {
-  id: number;
+  id: ResourceId;
   name: string;
   email: string;
   phone: string | null;

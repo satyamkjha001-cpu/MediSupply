@@ -9,6 +9,23 @@ export interface ApiSuccessResponse<T> {
   data: T;
 }
 
+export interface ApiCollectionResponse<T> {
+  success: true;
+  statusCode?: number;
+  message?: string;
+  count: number;
+  data: T[];
+}
+
+export interface ApiPaginatedResponse<T> {
+  success: true;
+  statusCode?: number;
+  message?: string;
+  count: number;
+  pagination: PaginationMeta;
+  data: T[];
+}
+
 export interface ApiErrorResponse {
   success: false;
   statusCode: number;

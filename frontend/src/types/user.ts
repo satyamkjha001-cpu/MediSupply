@@ -1,5 +1,7 @@
+import type { ResourceId } from "./common";
+
 export interface User {
-  id: number;
+  id: ResourceId;
   first_name: string;
   last_name: string;
   email: string;

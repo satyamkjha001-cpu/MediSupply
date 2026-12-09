@@ -1,6 +1,10 @@
+import type { PlatformRole } from "@/types/common";
+
 export interface NavItem {
   label: string;
   href: string;
+  section?: string;
+  requiredRoles?: readonly PlatformRole[];
 }
 
 export const publicNavItems: NavItem[] = [
@@ -11,24 +15,55 @@ export const publicNavItems: NavItem[] = [
 ];
 
 export const dashboardNavItems: NavItem[] = [
-  { label: "Overview", href: "/dashboard" },
-  { label: "Organizations", href: "/organizations" },
-  { label: "Products", href: "/products" },
-  { label: "Buyers", href: "/buyers" },
-  { label: "Suppliers", href: "/suppliers" },
-  { label: "RFQs", href: "/rfqs" },
-  { label: "Quotations", href: "/quotations" },
-  { label: "NDAs", href: "/nda" },
-  { label: "Documents", href: "/documents" },
-  { label: "Notifications", href: "/notifications" },
-  { label: "Settings", href: "/settings/profile" },
+  { label: "Dashboard", href: "/dashboard", section: "Workspace" },
+  {
+    label: "Organizations",
+    href: "/dashboard/organizations",
+    section: "Workspace",
+  },
+  { label: "Products", href: "/dashboard/products", section: "Workspace" },
+  { label: "Buyers", href: "/dashboard/buyers", section: "Workspace" },
+  { label: "Suppliers", href: "/dashboard/suppliers", section: "Workspace" },
+  { label: "RFQs", href: "/dashboard/rfqs", section: "Workspace" },
+  { label: "RFQ Discovery", href: "/dashboard/rfqs/discover", section: "Workspace", requiredRoles: ["supplier"] },
+  { label: "Notifications", href: "/dashboard/notifications", section: "Account" },
+  { label: "Quotations", href: "/dashboard/quotations", section: "Workspace" },
+  { label: "Documents", href: "/dashboard/documents", section: "Workspace" },
+  { label: "NDA", href: "/dashboard/nda", section: "Workspace" },
+  {
+    label: "Administration",
+    href: "/admin",
+    section: "Platform",
+    requiredRoles: ["admin"],
+  },
+  {
+    label: "Settings",
+    href: "/dashboard/settings",
+    section: "Account",
+  },
 ];
 
 export const adminNavItems: NavItem[] = [
-  { label: "Admin Overview", href: "/admin" },
-  { label: "Organizations", href: "/admin/organizations" },
-  { label: "Verifications", href: "/admin/verifications" },
-  { label: "Users", href: "/admin/users" },
-  { label: "Audit Logs", href: "/admin/audit-logs" },
-  { label: "Integrations", href: "/admin/integrations" },
+  { label: "Admin Overview", href: "/admin", section: "Administration" },
+  {
+    label: "Organizations",
+    href: "/admin/organizations",
+    section: "Administration",
+  },
+  {
+    label: "Verifications",
+    href: "/admin/verifications",
+    section: "Administration",
+  },
+  { label: "Users", href: "/admin/users", section: "Administration" },
+  {
+    label: "Audit Logs",
+    href: "/admin/audit-logs",
+    section: "Administration",
+  },
+  {
+    label: "Integrations",
+    href: "/admin/integrations",
+    section: "Administration",
+  },
 ];

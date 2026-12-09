@@ -1,3 +1,5 @@
+import type { ResourceId } from "./common";
+
 export type QuotationStatus =
   | "draft"
   | "submitted"
@@ -7,9 +9,9 @@ export type QuotationStatus =
   | "rejected";
 
 export interface QuotationItem {
-  id: number;
-  quotation_version_id: number;
-  rfq_item_id: number;
+  id: ResourceId;
+  quotation_version_id: ResourceId;
+  rfq_item_id: ResourceId;
   offered_quantity: number;
   unit_price: number;
   currency: string;
@@ -18,9 +20,9 @@ export interface QuotationItem {
 }
 
 export interface Quotation {
-  id: number;
-  rfq_id: number;
-  supplier_organization_id: number;
+  id: ResourceId;
+  rfq_id: ResourceId;
+  supplier_organization_id: ResourceId;
   masked_supplier_label?: string;
   version_number: number;
   status: QuotationStatus;

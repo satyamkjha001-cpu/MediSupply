@@ -7,7 +7,9 @@ const STATUS_VARIANTS: Record<string, BadgeVariant> = {
   awarded: "success",
   accepted: "success",
   available: "success",
+  open: "info",
   pending: "warning",
+  "under review": "warning",
   draft: "neutral",
   published: "info",
   submitted: "info",
@@ -18,6 +20,7 @@ const STATUS_VARIANTS: Record<string, BadgeVariant> = {
   expired: "danger",
   withdrawn: "neutral",
   closed: "neutral",
+  cancelled: "danger",
   inactive: "neutral",
 };
 

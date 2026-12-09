@@ -1,11 +1,19 @@
-import type { OrganizationRole } from "./common";
-import type { User } from "./user";
+import type { OrganizationCapability } from "./common";
+
+export interface AuthenticatedUser {
+  id: string | number;
+  first_name: string;
+  last_name: string;
+  email: string;
+  platform_role: "buyer" | "supplier" | "admin";
+  is_active: boolean;
+  email_verified_at: string | null;
+}
 
 export interface AuthSession {
-  user: User;
-  role: OrganizationRole;
-  organizationId: number | null;
-  accessToken: string;
+  user: AuthenticatedUser;
+  role: OrganizationCapability;
+  organizationId: string | null;
 }
 
 export interface LoginPayload {
@@ -19,6 +27,4 @@ export interface RegisterPayload {
   email: string;
   password: string;
   phone?: string;
-  organization_name?: string;
-  role?: "buyer" | "supplier";
 }

@@ -1,28 +1,22 @@
-const TOKEN_STORAGE_KEY = "medisupply_access_token";
+const CSRF_COOKIE_NAMES = ["ms_csrf", "__Host-ms_csrf"] as const;
 
-export function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
+/**
+ * Reads the backend-issued, JavaScript-readable CSRF cookie.
+ *
+ * The access token remains HttpOnly and must never be read here. The returned
+ * value is sent only in X-CSRF-Token for state-changing authenticated requests.
+ */
+export function getCsrfToken(): string | null {
+  if (typeof document === "undefined") return null;
 
-export function setStoredToken(token: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  } catch {
-    // Ignore storage quota / privacy mode errors
-  }
-}
+  for (const cookie of document.cookie.split(";")) {
+    const separatorIndex = cookie.indexOf("=");
+    const name = cookie.slice(0, separatorIndex).trim();
 
-export function clearStoredToken(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-  } catch {
-    // Ignore storage errors
+    if (CSRF_COOKIE_NAMES.includes(name as (typeof CSRF_COOKIE_NAMES)[number])) {
+      return decodeURIComponent(cookie.slice(separatorIndex + 1));
+    }
   }
+
+  return null;
 }

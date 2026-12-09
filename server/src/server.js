@@ -1,7 +1,9 @@
-
 import app from './app.js';
 import env from './config/env.js';
 import dbPool from './config/database.js';
+
+import cookieParser from 'cookie-parser';
+
 
 const PORT = env.PORT;
 
