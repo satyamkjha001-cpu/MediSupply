@@ -45,6 +45,16 @@ const normalizeOfferItems = (items) =>
         lead_time_days: item.lead_time_days ?? null
     }));
 
+// A date without a time covers that whole day (UTC). PostgreSQL alone would read
+// it as midnight, when the day starts.
+const normalizeValidUntil = (value) =>
+    typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? `${value}T23:59:59.999Z`
+        : value;
+
+const isExpired = (version) =>
+    version.valid_until !== null && new Date(version.valid_until) < new Date();
+
 // The database only checks that an RFQ item exists, not that it is part of this
 // RFQ, so a supplier could otherwise price items of another one.
 const validateOfferItemsBelongToRfq = async (client, rfqId, items) => {
@@ -399,7 +409,7 @@ export const createQuotationService = async (
             [
                 quotation.id,
                 data.notes ?? null,
-                data.valid_until ?? null,
+                normalizeValidUntil(data.valid_until) ?? null,
                 userId
             ]
         );
@@ -626,7 +636,7 @@ export const patchQuotationVersionService = async (
                 quotationId,
                 data.notes !== undefined ? data.notes : version.rows[0].notes,
                 data.valid_until !== undefined
-                    ? data.valid_until
+                    ? normalizeValidUntil(data.valid_until)
                     : version.rows[0].valid_until
             ]
         );
@@ -809,7 +819,7 @@ export const createQuotationRevisionService = async (
                 quotationId,
                 data.notes !== undefined ? data.notes : latest.rows[0].notes,
                 data.valid_until !== undefined
-                    ? data.valid_until
+                    ? normalizeValidUntil(data.valid_until)
                     : latest.rows[0].valid_until,
                 userId
             ]
@@ -906,6 +916,13 @@ export const submitQuotationVersionService = async (
             throw conflict(
                 'Only draft quotation versions can be submitted.',
                 'QUOTATION_VERSION_NOT_DRAFT'
+            );
+        }
+
+        if (isExpired(version.rows[0])) {
+            throw conflict(
+                'The valid-until date has passed. Choose a later date before submitting.',
+                'QUOTATION_EXPIRED'
             );
         }
 
@@ -1228,6 +1245,14 @@ export const acceptQuotationVersionService = async (
             throw conflict(
                 'This RFQ already has an active award.',
                 'RFQ_ALREADY_AWARDED'
+            );
+        }
+
+        // Rejecting stays possible. Only accepting would commit to an old price.
+        if (isExpired(version)) {
+            throw conflict(
+                'This quotation has expired. Ask the supplier to submit a new version.',
+                'QUOTATION_EXPIRED'
             );
         }
 

@@ -14,7 +14,6 @@
 
 - Connect a mail provider.
 - Add browser end-to-end tests.
-- Decide whether an expired quotation can still be accepted.
 - Decide whether buyer approval is required before publishing an RFQ.
 - Configure private persistent document storage for production.
 - Build supplier profile and listing pages.

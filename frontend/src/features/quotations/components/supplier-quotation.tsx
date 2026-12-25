@@ -18,6 +18,9 @@ import {
   formatDateTime,
   formatDay,
   getCurrentVersion,
+  isPast,
+  toDateInput,
+  toEndOfDay,
 } from "@/features/quotations/quotation-utils";
 import {
   createQuotation,
@@ -56,7 +59,7 @@ function toForm(rfq: Rfq, version: QuotationVersion | undefined): QuotationForm 
   if (version?.items) {
     return {
       notes: version.notes ?? "",
-      validUntil: version.valid_until?.slice(0, 10) ?? "",
+      validUntil: toDateInput(version.valid_until),
       items: version.items.map((item) => ({
         rfqItemId: String(item.rfq_item_id),
         quantity: String(item.offered_quantity),
@@ -121,6 +124,8 @@ export function SupplierQuotation({
   const [form, setForm] = useState<QuotationForm>({ items: [], notes: "", validUntil: "" });
   const [showErrors, setShowErrors] = useState(false);
   const [isPastDeadline, setIsPastDeadline] = useState(false);
+  const [isExpired, setIsExpired] = useState(false);
+  const [validUntilError, setValidUntilError] = useState<string | undefined>();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -136,10 +141,13 @@ export function SupplierQuotation({
       setRfq(loadedRfq);
       setQuotation(loadedQuotation);
       setForm(toForm(loadedRfq, loadedQuotation?.versions.at(-1)));
-      setIsPastDeadline(
-        loadedRfq.submission_deadline !== null &&
-          new Date(loadedRfq.submission_deadline).getTime() <= Date.now()
+      setIsPastDeadline(isPast(loadedRfq.submission_deadline));
+      setIsExpired(
+        loadedQuotation
+          ? isPast(getCurrentVersion(loadedQuotation)?.valid_until ?? null)
+          : false
       );
+      setValidUntilError(undefined);
       setLoadError(null);
     } catch (error) {
       setLoadError(errorMessage(error, "Unable to load the RFQ."));
@@ -180,7 +188,7 @@ export function SupplierQuotation({
   async function save(): Promise<{ quotationId: string; versionId: string }> {
     const items = form.items.map(toItem);
     const notes = form.notes.trim() || null;
-    const validUntil = form.validUntil || null;
+    const validUntil = form.validUntil ? toEndOfDay(form.validUntil) : null;
     if (!quotation || !latest) {
       const created = await createQuotation(rfqId, {
         supplier_organization_id: organizationId,
@@ -217,10 +225,13 @@ export function SupplierQuotation({
   }
 
   function checkForm(): boolean {
+    const isDatePast = form.validUntil !== "" && isPast(toEndOfDay(form.validUntil));
+    const canSave = isValid && !isDatePast;
     setShowErrors(true);
+    setValidUntilError(isDatePast ? "Choose today or a later date." : undefined);
     setNotice(null);
-    setActionError(isValid ? null : "Check the highlighted fields.");
-    return isValid;
+    setActionError(canSave ? null : "Check the highlighted fields.");
+    return canSave;
   }
 
   const saveDraft = () => {
@@ -293,7 +304,13 @@ export function SupplierQuotation({
                 if (checkForm()) setConfirming("submit");
               }}
             >
-              {latest?.status === "submitted" && (
+              {isExpired && current && (
+                <Alert tone="warning">
+                  Version {current.version_number} has expired, so the buyer cannot accept it.
+                  Submit a new version with a later date.
+                </Alert>
+              )}
+              {latest?.status === "submitted" && !isExpired && (
                 <Alert>
                   Version {latest.version_number} is with the buyer. Submitting a change replaces it.
                 </Alert>
@@ -333,11 +350,17 @@ export function SupplierQuotation({
                     onChange={(event) => setForm({ ...form, notes: event.target.value })}
                   />
                 </FormField>
-                <FormField label="Price valid until" htmlFor="quotation-valid-until">
+                <FormField
+                  label="Price valid until"
+                  htmlFor="quotation-valid-until"
+                  error={validUntilError}
+                >
                   <Input
                     id="quotation-valid-until"
                     type="date"
                     value={form.validUntil}
+                    hasError={Boolean(validUntilError)}
+                    aria-invalid={Boolean(validUntilError)}
                     disabled={isActing}
                     onChange={(event) => setForm({ ...form, validUntil: event.target.value })}
                   />
@@ -357,7 +380,7 @@ export function SupplierQuotation({
             </form>
           ) : (
             <>
-              <QuotationSummary rfq={rfq} version={current} isPastDeadline={isPastDeadline} />
+              <QuotationSummary rfq={rfq} version={current} isPastDeadline={isPastDeadline} isExpired={isExpired} />
               {canWithdraw && <div className="mt-4 flex">{withdrawButton}</div>}
             </>
           )}
@@ -476,7 +499,8 @@ function ItemFields({
 function describeOutcome(
   rfq: Rfq,
   version: QuotationVersion,
-  isPastDeadline: boolean
+  isPastDeadline: boolean,
+  isExpired: boolean
 ): string {
   if (version.decision === "accepted") {
     return "Your quotation was accepted. The buyer awarded you this RFQ.";
@@ -489,6 +513,7 @@ function describeOutcome(
   if (version.status === "withdrawn") {
     return "You withdrew this quotation. You cannot quote on this RFQ again.";
   }
+  if (isExpired) return "Your quotation has expired, so the buyer cannot accept it.";
   return isPastDeadline
     ? "The deadline has passed. Your quotation is with the buyer."
     : "Your quotation is with the buyer.";
@@ -500,10 +525,12 @@ function QuotationSummary({
   rfq,
   version,
   isPastDeadline,
+  isExpired,
 }: {
   rfq: Rfq;
   version: QuotationVersion | undefined;
   isPastDeadline: boolean;
+  isExpired: boolean;
 }) {
   if (!version) {
     return (
@@ -520,7 +547,7 @@ function QuotationSummary({
   return (
     <div className="space-y-4">
       <Alert tone={version.decision === "accepted" ? "success" : "info"}>
-        {describeOutcome(rfq, version, isPastDeadline)}
+        {describeOutcome(rfq, version, isPastDeadline, isExpired)}
         {version.decision === "accepted" && (
           <>
             {" "}

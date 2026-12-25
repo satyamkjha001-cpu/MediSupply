@@ -702,6 +702,31 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
             assert.equal(clearNotes.status, 200);
             assert.equal((await clearNotes.json()).data.notes, null);
 
+            // An expired draft cannot be submitted. A date alone covers the whole day.
+            const setValidUntil = async (validUntil) => {
+                const response = await makeRequest(
+                    baseUrl,
+                    `/api/quotations/${quotation.id}/versions/${revisionBody.id}`,
+                    {
+                        user: users.supplierA,
+                        method: 'PATCH',
+                        body: { valid_until: validUntil, items: [revisionItem] }
+                    }
+                );
+                assert.equal(response.status, 200);
+                return (await response.json()).data.valid_until;
+            };
+            await setValidUntil('2020-01-01');
+            const submitExpired = await makeRequest(
+                baseUrl,
+                `/api/quotations/${quotation.id}/versions/${revisionBody.id}/submit`,
+                { user: users.supplierA, method: 'POST' }
+            );
+            assert.equal(submitExpired.status, 409);
+            assert.equal((await submitExpired.json()).errorCode, 'QUOTATION_EXPIRED');
+            assert.equal(await setValidUntil('2099-06-30'), '2099-06-30T23:59:59.999Z');
+            assert.equal(await setValidUntil('2099-06-30T10:00:00Z'), '2099-06-30T10:00:00.000Z');
+
             const submitRevision = await makeRequest(
                 baseUrl,
                 `/api/quotations/${quotation.id}/versions/${revisionBody.id}/submit`,
@@ -864,6 +889,13 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
             );
             assert.equal(compare.status, 200);
 
+            // An expired offer can still be rejected.
+            await dbPool.query(
+                `UPDATE quotation_versions
+                 SET valid_until = CURRENT_TIMESTAMP - INTERVAL '1 minute'
+                 WHERE id = $1`,
+                [privateVersionId]
+            );
             const reject = await makeRequest(
                 baseUrl,
                 `/api/rfqs/${privateRfqId}/quotations/${privateQuotation.id}/reject`,
@@ -926,6 +958,37 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
                 { user: users.supplierB, method: 'POST' }
             );
             assert.equal(submit.status, 200);
+
+            // Accepting after the valid-until time changes nothing.
+            const expireIn = (interval) => dbPool.query(
+                `UPDATE quotation_versions
+                 SET valid_until = CURRENT_TIMESTAMP + $2::interval
+                 WHERE id = $1`,
+                [quotation.latest_version.id, interval]
+            );
+            await expireIn('-1 minute');
+            const acceptExpired = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${publicRfqId}/quotations/${quotation.id}/accept`,
+                {
+                    user: users.buyerA,
+                    method: 'POST',
+                    body: { quotation_version_id: quotation.latest_version.id }
+                }
+            );
+            assert.equal(acceptExpired.status, 409);
+            assert.equal((await acceptExpired.json()).errorCode, 'QUOTATION_EXPIRED');
+            const untouched = await dbPool.query(
+                `SELECT r.status,
+                        (SELECT COUNT(*)::int FROM rfq_awards a WHERE a.rfq_id = r.id) AS awards,
+                        (SELECT COUNT(*)::int FROM quotation_decisions d
+                         WHERE d.quotation_version_id = $2) AS decisions
+                 FROM rfqs r
+                 WHERE r.id = $1`,
+                [publicRfqId, quotation.latest_version.id]
+            );
+            assert.deepEqual(untouched.rows[0], { status: 'published', awards: 0, decisions: 0 });
+            await expireIn('1 hour');
 
             const concurrentAcceptResponses = await Promise.all([
                 makeRequest(

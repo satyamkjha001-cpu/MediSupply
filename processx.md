@@ -26,7 +26,7 @@ verified separately.
 | 5. Publish | Buyer | Publishes the RFQ. For private RFQs, invites approved suppliers. |
 | 6. Discover | Supplier | Approved suppliers see public RFQs and private RFQs they are invited to. |
 | 7. Quote | Supplier | Creates a draft with price, quantity, tax and lead time, then submits it. Can revise or withdraw it. |
-| 8. Compare | Buyer | Compares each supplier's latest submitted quotation. Older or withdrawn offers cannot be accepted. |
+| 8. Compare | Buyer | Compares each supplier's latest submitted quotation. Older, withdrawn or expired offers cannot be accepted. |
 | 9. Decide | Buyer | Accepts one version, which awards the RFQ and creates a purchase order, or rejects versions with an optional reason. The supplier is notified and can still open the RFQ and their quotation, read-only. |
 | 10. Order | Both | The order copies the agreed products, prices and tax, and cannot be changed. Both sides see it under Orders. |
 
@@ -184,8 +184,8 @@ The integration tests need PostgreSQL running. They use the database in
   its decision notification or a direct link.
 - The Quotations page lists the 100 newest RFQs. Older ones open from their own page.
 - The unread count in the header updates on page changes, not live.
-- Buyers can accept a quotation after its `valid_until` date. The page marks it as
-  expired and warns first, but the API does not refuse it.
+- An expired quotation cannot be accepted, and suppliers cannot renew it once the
+  RFQ's submission deadline has passed. The buyer then needs a new RFQ.
 - Suppliers do not see the reason a buyer gives for a decision.
 - Buyers can create and publish RFQs before their organization is approved.
 - Buyers see supplier names on quotations. The planned identity masking needs
@@ -198,11 +198,10 @@ The integration tests need PostgreSQL running. They use the database in
 ## 12. Next steps
 
 1. Connect a mail provider.
-2. Decide whether an expired quotation can still be accepted.
-3. Decide whether buyer approval is required before publishing an RFQ.
-4. Add browser end-to-end tests, including accepting a quotation.
-5. Configure production document storage.
-6. Build NDA management, including supplier identity masking.
+2. Decide whether buyer approval is required before publishing an RFQ.
+3. Add browser end-to-end tests, including accepting a quotation.
+4. Configure production document storage.
+5. Build NDA management, including supplier identity masking.
 
 More detail: [API](API_DOCUMENTATION.md), [architecture](ARCHITECTURE.md),
 [progress log](PROGRESS.md) and [roadmap](docs/project/roadmap.md).

@@ -20,6 +20,7 @@ import {
   formatDateTime,
   formatDay,
   formatMoney,
+  isPast,
 } from "@/features/quotations/quotation-utils";
 import {
   acceptQuotation,
@@ -64,7 +65,6 @@ async function loadReview(rfqId: string): Promise<ReviewData> {
   const details = await Promise.all(
     comparisons.map((comparison) => getQuotation(comparison.quotation_id))
   );
-  const now = Date.now();
   return {
     rfq,
     offers: comparisons.map((comparison, index) => ({
@@ -73,9 +73,7 @@ async function loadReview(rfqId: string): Promise<ReviewData> {
         details[index].versions.find(
           (version) => version.id === comparison.version_id
         )?.items ?? [],
-      isExpired:
-        comparison.valid_until !== null &&
-        new Date(comparison.valid_until).getTime() < now,
+      isExpired: isPast(comparison.valid_until),
       decision: decisions.find(
         (decision) => decision.quotation_version_id === comparison.version_id
       ),
@@ -250,12 +248,14 @@ export function BuyerQuotations({
               ) : (
                 canDecide && (
                   <div className="flex shrink-0 gap-2">
-                    <Button
-                      onClick={() => setPending({ offer, decision: "accept" })}
-                      aria-label={`Accept quotation from ${offer.supplier_organization_name}`}
-                    >
-                      Accept
-                    </Button>
+                    {!offer.isExpired && (
+                      <Button
+                        onClick={() => setPending({ offer, decision: "accept" })}
+                        aria-label={`Accept quotation from ${offer.supplier_organization_name}`}
+                      >
+                        Accept
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       onClick={() => setPending({ offer, decision: "reject" })}
@@ -267,6 +267,12 @@ export function BuyerQuotations({
                 )
               )}
             </div>
+            {canDecide && offer.isExpired && !offer.decision && (
+              <p className="mt-3 text-sm text-amber-900">
+                This price has expired and cannot be accepted. The supplier needs to submit a new
+                version.
+              </p>
+            )}
             {offer.decision?.reason && (
               <p className="mt-3 text-sm text-slate-600">Your reason: {offer.decision.reason}</p>
             )}
@@ -339,12 +345,6 @@ function DecisionDialog({
           void onConfirm(reason.trim());
         }}
       >
-        {isAccept && offer.isExpired && (
-          <Alert tone="warning">
-            This quotation expired on {formatDay(offer.valid_until)}. Check with the supplier that
-            the price still applies.
-          </Alert>
-        )}
         <FormField label="Reason (optional)" htmlFor="decision-reason" hint="Only your organization can see this.">
           <Textarea
             id="decision-reason"

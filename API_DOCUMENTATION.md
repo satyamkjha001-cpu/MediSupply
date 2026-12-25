@@ -125,7 +125,7 @@ seconds. See [the limits](docs/authentication-security.md#rate-limits).
 | PATCH | `/quotations/:id/versions/:versionId` | Approved supplier member | Edit a draft |
 | POST | `/quotations/:id/versions/:versionId/submit`, `/withdraw` | Approved supplier member | Submit or withdraw |
 | GET | `/rfqs/:id/quotations`, `/rfqs/:id/quotations/compare` | Buyer manager | List quotations, or compare each supplier's current offer |
-| POST | `/rfqs/:id/quotations/:quotationId/accept`, `/reject` | Buyer manager | Decide on `quotation_version_id`, with optional `reason`. `409 QUOTATION_VERSION_NOT_LATEST` if a later version was submitted or withdrawn |
+| POST | `/rfqs/:id/quotations/:quotationId/accept`, `/reject` | Buyer manager | Decide on `quotation_version_id`, with optional `reason`. `409 QUOTATION_VERSION_NOT_LATEST` if a later version was submitted or withdrawn. Accepting after `valid_until` returns `409 QUOTATION_EXPIRED`; rejecting is still allowed |
 | GET | `/rfqs/:id/quotation-decisions` | Buyer manager | Decision history |
 
 Creating, editing, revising and submitting stop when the submission deadline passes.
@@ -133,6 +133,9 @@ Creating, editing, revising and submitting stop when the submission deadline pas
 Buyers never receive `draft` versions; a quotation that was never submitted
 returns `404` to them. When editing or revising, `null` clears `notes` or
 `valid_until`, and leaving a field out keeps its value.
+
+A `valid_until` date without a time lasts until the end of that day in UTC. A
+version whose `valid_until` has passed cannot be submitted (`409 QUOTATION_EXPIRED`).
 
 ## Purchase orders
 

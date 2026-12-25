@@ -54,6 +54,23 @@ export function formatDay(value: string | null): string {
   return new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" });
 }
 
+/** The moment a chosen day ends for this user, so an offer lasts the whole day. */
+export function toEndOfDay(day: string): string {
+  return new Date(`${day}T23:59:59.999`).toISOString();
+}
+
+/** The user's local day, in the form a date input needs. */
+export function toDateInput(value: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export function isPast(value: string | null): boolean {
+  return value !== null && new Date(value).getTime() < Date.now();
+}
+
 /** The latest version that was sent to the buyer. Drafts are still private. */
 export function getCurrentVersion(quotation: QuotationDetail) {
   return quotation.versions
