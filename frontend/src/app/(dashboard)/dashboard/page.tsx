@@ -1,258 +1,338 @@
-
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import {
-  ArrowUpRight,
-  Building2,
-  ClipboardList,
-  Package,
-  Truck,
-} from "lucide-react";
-
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-
+import { ArrowRight } from "lucide-react";
+import { EmptyState } from "@/components/common/empty-state";
+import { ErrorState } from "@/components/common/error-state";
 import { PageHeader } from "@/components/common/page-header";
+import { StatusBadge } from "@/components/common/status-badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/contexts/auth-context";
 import {
-  getDashboardStats,
-  type DashboardStats,
+  getPlatformSummary,
+  getWorkspaceSummary,
+  type PlatformSummary,
+  type WorkspaceSummary,
 } from "@/features/dashboard/services/dashboard.service";
+import { formatAmount } from "@/features/purchase-orders/format";
+import { formatDay } from "@/features/quotations/quotation-utils";
 
-const quickActions = [
-  {
-    label: "Explore products",
-    description: "Open the product catalog",
-    href: "/dashboard/products",
-    icon: Package,
-  },
-  {
-    label: "View organizations",
-    description: "Open organization management",
-    href: "/dashboard/organizations",
-    icon: Building2,
-  },
-];
+const primaryLinkClass =
+  "inline-flex h-10 items-center rounded-lg bg-[#0f2942] px-4 text-sm font-medium text-white transition-colors hover:bg-[#163a5c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f2942] focus-visible:ring-offset-2";
+
+/** Loads once in the browser, where the session cookie is available. */
+function useSummary<T>(load: () => Promise<T>) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const reload = useCallback(async () => {
+    try {
+      setData(await load());
+      setError(null);
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error ? loadError.message : "Unable to load the dashboard."
+      );
+    }
+  }, [load]);
+  useEffect(() => {
+    void Promise.resolve().then(() => reload());
+  }, [reload]);
+  return { data, error, reload };
+}
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const role = user?.platform_role;
-  // Buyers manage their own RFQs; suppliers discover published ones.
-  const rfqHref =
-    role === "buyer"
-      ? "/dashboard/rfqs"
-      : role === "supplier"
-        ? "/dashboard/rfqs/discover"
-        : null;
-  const actions = rfqHref
-    ? [
-        {
-          label: "Browse RFQs",
-          description: "Open the RFQ workspace",
-          href: rfqHref,
-          icon: ClipboardList,
-        },
-        ...quickActions,
-      ]
-    : quickActions;
-
+  if (!user) return null;
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       <PageHeader
-        eyebrow="Procurement workspace"
-        title="Dashboard"
-        description="An overview of your product catalog, suppliers, and organizations."
-        actions={
-          rfqHref && (
-            <Link
-              href={rfqHref}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
-            >
-              View RFQs
-              <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
-            </Link>
-          )
+        title={`Welcome, ${user.first_name}`}
+        description={
+          user.platform_role === "admin"
+            ? "The state of the platform."
+            : user.platform_role === "supplier"
+              ? "RFQs you can quote on and the orders you have won."
+              : "Your RFQs and the orders they led to."
         }
       />
-
-      <DashboardMetrics />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Quick actions</CardTitle>
-          <p className="mt-1 text-sm text-slate-500">
-            Jump to a workspace section
-          </p>
-        </CardHeader>
-
-        <CardContent className="space-y-2 p-3 sm:p-4">
-          {actions.map((action) => {
-            const Icon = action.icon;
-
-            return (
-              <Link
-                key={action.href}
-                href={action.href}
-                className="group flex items-center gap-3 rounded-lg p-3 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
-              >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
-                  <Icon aria-hidden="true" className="h-4 w-4" />
-                </span>
-
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold text-slate-900">
-                    {action.label}
-                  </span>
-
-                  <span className="mt-0.5 block text-xs text-slate-500">
-                    {action.description}
-                  </span>
-                </span>
-
-                <ArrowUpRight
-                  aria-hidden="true"
-                  className="h-4 w-4 text-slate-400 transition-colors group-hover:text-teal-700"
-                />
-              </Link>
-            );
-          })}
-        </CardContent>
-      </Card>
+      {user.platform_role === "admin" ? (
+        <AdminDashboard />
+      ) : (
+        <WorkspaceDashboard role={user.platform_role} />
+      )}
     </div>
   );
 }
 
-// Loaded in the browser: the session cookie is not available to server code.
-function DashboardMetrics() {
-  const { user } = useAuth();
-  const role = user?.platform_role;
-  const [stats, setStats] = useState<DashboardStats | null>(null);
+const loadBuyer = () => getWorkspaceSummary("buyer");
+const loadSupplier = () => getWorkspaceSummary("supplier");
 
-  useEffect(() => {
-    if (!role) return;
-    let active = true;
-    void getDashboardStats(role).then((result) => {
-      if (active) setStats(result);
-    });
-    return () => {
-      active = false;
-    };
-  }, [role]);
+function WorkspaceDashboard({ role }: { role: "buyer" | "supplier" }) {
+  const { data, error, reload } = useSummary<WorkspaceSummary>(
+    role === "buyer" ? loadBuyer : loadSupplier
+  );
+  if (error) return <DashboardError message={error} onRetry={reload} />;
+  if (!data) return <DashboardSkeleton />;
 
-  if (!stats) return <DashboardMetricsFallback />;
-
-  const metrics = [
-    {
-      label: "Catalog products",
-      ...stats.products,
-      icon: Package,
-      tone: "bg-amber-50 text-amber-800",
-    },
-    ...(stats.suppliers
-      ? [
-          {
-            label: "Supplier partners",
-            ...stats.suppliers,
-            icon: Truck,
-            tone: "bg-teal-50 text-teal-700",
-          },
-        ]
-      : []),
-    {
-      label: role === "admin" ? "Organizations" : "Your organizations",
-      ...stats.organizations,
-      icon: Building2,
-      tone: "bg-sky-50 text-sky-700",
-    },
-  ];
-
+  const isBuyer = role === "buyer";
+  const rfqListHref = isBuyer ? "/dashboard/rfqs" : "/dashboard/rfqs/discover";
   return (
-    <section
-      aria-label="Summary metrics"
-      className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
-    >
-      {metrics.map((metric) => {
-        const Icon = metric.icon;
-
-        return (
-          <Card key={metric.label} className="overflow-hidden">
-            <CardContent className="flex items-start justify-between gap-4 p-5">
-              <div>
-                <p className="text-sm font-medium text-slate-600">
-                  {metric.label}
-                </p>
-
-                <p className="mt-3 text-3xl font-bold tracking-tight text-slate-950">
-                  {metric.count != null
-                    ? metric.count.toLocaleString("en-US")
-                    : "—"}
-                </p>
-
-                <p
-                  className={`mt-1 text-xs ${
-                    metric.error ? "text-red-600" : "text-slate-500"
-                  }`}
-                >
-                  {metric.error
-                    ? "Unable to load data"
-                    : "Live database count"}
-                </p>
-              </div>
-
-              <span
-                className={`flex h-10 w-10 items-center justify-center rounded-xl ${metric.tone}`}
+    <>
+      <NextStep role={role} summary={data} />
+      <div className="grid items-start gap-6 xl:grid-cols-2">
+        <Panel
+          title={isBuyer ? "Your RFQs" : "Open RFQs"}
+          count={data.rfqTotal}
+          href={rfqListHref}
+        >
+          {data.rfqs.length === 0 ? (
+            <EmptyRow>
+              {isBuyer ? "You have not created an RFQ yet." : "No RFQs are open to you right now."}
+            </EmptyRow>
+          ) : (
+            data.rfqs.map((rfq) => (
+              <Row
+                key={rfq.id}
+                href={`/dashboard/rfqs/${rfq.id}`}
+                title={rfq.title}
+                detail={
+                  rfq.submission_deadline
+                    ? `Deadline ${formatDay(rfq.submission_deadline)}`
+                    : "No deadline"
+                }
               >
-                <Icon aria-hidden="true" className="h-5 w-5" />
-              </span>
-            </CardContent>
-          </Card>
-        );
-      })}
-    </section>
+                <StatusBadge status={rfq.status} />
+              </Row>
+            ))
+          )}
+        </Panel>
+        <Panel title="Purchase orders" count={data.orderTotal} href="/dashboard/orders">
+          {data.orders.length === 0 ? (
+            <EmptyRow>
+              {isBuyer
+                ? "Accept a quotation to create your first order."
+                : "Orders appear here when a buyer accepts your quotation."}
+            </EmptyRow>
+          ) : (
+            data.orders.map((order) => (
+              <Row
+                key={order.id}
+                href={`/dashboard/orders/${order.id}`}
+                title={order.order_number}
+                detail={isBuyer ? order.supplier_organization_name : order.buyer_organization_name}
+              >
+                <span className="text-right text-sm font-medium tabular-nums text-slate-900">
+                  {order.totals.map((total) => (
+                    <span key={total.currency} className="block">
+                      {formatAmount(total.total, total.currency)}
+                    </span>
+                  ))}
+                </span>
+              </Row>
+            ))
+          )}
+        </Panel>
+      </div>
+    </>
   );
 }
 
-// Placeholder displayed while the database requests are running.
-function DashboardMetricsFallback() {
-  const placeholders = [
-    { label: "Catalog products", tone: "bg-amber-50" },
-    { label: "Supplier partners", tone: "bg-teal-50" },
-    { label: "Organizations", tone: "bg-sky-50" },
-  ];
+// The one thing that moves this account forward, from first sign-in onwards.
+function NextStep({
+  role,
+  summary,
+}: {
+  role: "buyer" | "supplier";
+  summary: WorkspaceSummary;
+}) {
+  const statuses = summary.organizations.flatMap((organization) =>
+    organization.verifications
+      .filter((verification) => verification.role_type === role)
+      .map((verification) => verification.status)
+  );
+  let step: { title: string; text: string; href: string; action: string };
+  if (statuses.length === 0) {
+    step = {
+      title: `Set up your ${role} organization`,
+      text: "Add your company and its licence documents, so an administrator can approve it.",
+      href: "/dashboard/organizations/onboarding",
+      action: "Start setup",
+    };
+  } else if (!statuses.includes("approved")) {
+    step = statuses.includes("pending")
+      ? {
+          title: "Waiting for approval",
+          text: "An administrator is reviewing your organization. Check that your documents are uploaded.",
+          href: "/dashboard/organizations",
+          action: "View status",
+        }
+      : {
+          title: "Your organization needs attention",
+          text: "It is not approved. Open it to see why and what you can do.",
+          href: "/dashboard/organizations",
+          action: "View details",
+        };
+  } else if (role === "buyer") {
+    step =
+      summary.rfqTotal === 0
+        ? {
+            title: "Create your first RFQ",
+            text: "List the products you need, and suppliers will send you prices.",
+            href: "/dashboard/rfqs/create",
+            action: "Create RFQ",
+          }
+        : {
+            title: "Need something new?",
+            text: "Create an RFQ, or compare the quotations you have received.",
+            href: "/dashboard/rfqs/create",
+            action: "Create RFQ",
+          };
+  } else {
+    step = {
+      title: summary.rfqTotal > 0 ? "Buyers are waiting for prices" : "You are ready to quote",
+      text:
+        summary.rfqTotal > 0
+          ? `You can quote on ${summary.rfqTotal} open ${summary.rfqTotal === 1 ? "RFQ" : "RFQs"}.`
+          : "New RFQs will appear here as buyers publish them.",
+      href: "/dashboard/rfqs/discover",
+      action: "Find RFQs",
+    };
+  }
 
   return (
-    <section
-      aria-label="Loading summary metrics"
-      aria-busy="true"
-      className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+    <Card className="flex flex-col gap-4 border-teal-200 bg-teal-50/60 p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h2 className="font-semibold text-slate-950">{step.title}</h2>
+        <p className="mt-1 text-sm text-slate-700">{step.text}</p>
+      </div>
+      <Link href={step.href} className={`${primaryLinkClass} shrink-0 self-start sm:self-auto`}>
+        {step.action}
+      </Link>
+    </Card>
+  );
+}
+
+function Panel({
+  title,
+  count,
+  href,
+  children,
+}: {
+  title: string;
+  count: number;
+  href: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+        <h2 className="font-semibold text-slate-950">
+          {title} <span className="font-normal text-slate-500">({count})</span>
+        </h2>
+        <Link
+          href={href}
+          aria-label={`View all: ${title}`}
+          className="inline-flex items-center gap-1 text-sm font-medium text-teal-700 hover:underline"
+        >
+          View all
+          <ArrowRight aria-hidden="true" className="h-4 w-4" />
+        </Link>
+      </div>
+      <div className="divide-y divide-slate-100">{children}</div>
+    </Card>
+  );
+}
+
+function Row({
+  href,
+  title,
+  detail,
+  children,
+}: {
+  href: string;
+  title: string;
+  detail: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className="flex items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600"
     >
-      {placeholders.map((item) => (
-        <Card key={item.label} className="overflow-hidden">
-          <CardContent className="flex items-start justify-between gap-4 p-5">
-            <div>
-              <p className="text-sm font-medium text-slate-600">
-                {item.label}
-              </p>
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-medium text-slate-900">{title}</span>
+        <span className="mt-0.5 block truncate text-xs text-slate-500">{detail}</span>
+      </span>
+      <span className="shrink-0">{children}</span>
+    </Link>
+  );
+}
 
-              <div className="mt-3 h-9 w-20 animate-pulse rounded bg-slate-200" />
+function EmptyRow({ children }: { children: ReactNode }) {
+  return <p className="px-5 py-8 text-center text-sm text-slate-600">{children}</p>;
+}
 
-              <p className="mt-1 text-xs text-slate-500">
-                Loading database count...
-              </p>
-            </div>
+function AdminDashboard() {
+  const { data, error, reload } = useSummary<PlatformSummary>(getPlatformSummary);
+  if (error) return <DashboardError message={error} onRetry={reload} />;
+  if (!data) return <DashboardSkeleton />;
+  return (
+    <>
+      <dl className="grid gap-4 sm:grid-cols-3">
+        {[
+          { label: "Organizations", value: data.organizations },
+          { label: "Suppliers", value: data.suppliers },
+          { label: "Catalog products", value: data.products },
+        ].map((metric) => (
+          <Card key={metric.label} className="p-5">
+            <dt className="text-sm text-slate-600">{metric.label}</dt>
+            <dd className="mt-2 text-3xl font-bold tabular-nums text-slate-950">
+              {metric.value.toLocaleString()}
+            </dd>
+          </Card>
+        ))}
+      </dl>
+      <EmptyState
+        title="Review organizations"
+        description="Approve or reject organizations waiting for verification."
+        action={
+          <Link href="/admin/verifications" className={primaryLinkClass}>
+            Open verifications
+          </Link>
+        }
+      />
+    </>
+  );
+}
 
-            <span
-              className={`h-10 w-10 animate-pulse rounded-xl ${item.tone}`}
-            />
-          </CardContent>
-        </Card>
-      ))}
-    </section>
+function DashboardError({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => Promise<void>;
+}) {
+  return (
+    <ErrorState
+      title="Dashboard unavailable"
+      description={message}
+      action={<Button variant="outline" onClick={() => void onRetry()}>Retry</Button>}
+    />
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <div role="status" className="space-y-6">
+      <span className="sr-only">Loading your dashboard...</span>
+      <Skeleton className="h-24" />
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Skeleton className="h-64" />
+        <Skeleton className="h-64" />
+      </div>
+    </div>
   );
 }

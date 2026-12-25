@@ -46,7 +46,7 @@ are written to the audit log.
 | RFQ create, edit, publish, close, cancel | Done | Done |
 | Supplier RFQ discovery and invitations | Done | Done |
 | Quotations: create, revise, submit, withdraw | Done | Done |
-| Quotations: compare, accept, reject | Done | Done; reject not yet tried in a browser |
+| Quotations: compare, accept, reject | Done | Done |
 | Purchase orders: create on acceptance, view | Done | Done |
 | Orders: confirmation, delivery, payments, invoices | Not started | Not started |
 | Notifications | Done | Done |
@@ -181,9 +181,11 @@ The integration tests need PostgreSQL running. They use the database in
 - Rate limits by IP address need a reverse proxy in front of Next.js and
   `TRUSTED_PROXIES` set. Without them only the per-account limits apply.
 - Suppliers have no list of their own quotations. They reach an ended RFQ through
-  its decision notification or its ID.
-- Buyers can accept a quotation after its `valid_until` date, which creates an order
-  at an expired price.
+  its decision notification or a direct link.
+- The Quotations page lists the 100 newest RFQs. Older ones open from their own page.
+- The unread count in the header updates on page changes, not live.
+- Buyers can accept a quotation after its `valid_until` date. The page marks it as
+  expired and warns first, but the API does not refuse it.
 - Suppliers do not see the reason a buyer gives for a decision.
 - Buyers can create and publish RFQs before their organization is approved.
 - Buyers see supplier names on quotations. The planned identity masking needs

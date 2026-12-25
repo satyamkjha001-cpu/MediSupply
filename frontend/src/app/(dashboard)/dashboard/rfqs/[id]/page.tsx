@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Plus } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { ApiError } from "@/lib/api/api-error";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ConfirmationDialog } from "@/components/common/confirmation-dialog";
 import { StatusBadge } from "@/components/common/status-badge";
 import { LoadingState } from "@/components/common/loading-state";
 import { ErrorState } from "@/components/common/error-state";
@@ -43,6 +44,44 @@ function formatDate(value: string | null): string {
       });
 }
 
+type LifecycleAction = "publish" | "close" | "cancel";
+
+const CONFIRMATIONS: Record<
+  LifecycleAction,
+  { title: string; description: string; confirmLabel: string }
+> = {
+  publish: {
+    title: "Publish this RFQ?",
+    description: "Suppliers can see it and send quotations. You cannot edit it afterwards.",
+    confirmLabel: "Publish RFQ",
+  },
+  close: {
+    title: "Close this RFQ?",
+    description:
+      "Suppliers can no longer quote, and you cannot accept the quotations you have received. It cannot be reopened.",
+    confirmLabel: "Close RFQ",
+  },
+  cancel: {
+    title: "Cancel this RFQ?",
+    description: "It ends without an award and cannot be reopened.",
+    confirmLabel: "Cancel RFQ",
+  },
+};
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  "rfq.created": "RFQ created",
+  "rfq.edited": "RFQ edited",
+  "rfq.published": "RFQ published",
+  "rfq.closed": "RFQ closed",
+  "rfq.cancelled": "RFQ cancelled",
+  "rfq.supplier_invited": "Supplier invited",
+  "quotation.submitted": "Quotation received",
+  "quotation.withdrawn": "Quotation withdrawn by the supplier",
+  "quotation.accepted": "Quotation accepted",
+  "quotation.rejected": "Quotation rejected",
+  "purchase_order.created": "Purchase order created",
+};
+
 function formatSpecifications(
   specifications: Record<string, unknown> | null | undefined
 ): string {
@@ -69,6 +108,7 @@ export default function RfqDetailsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [isActing, setIsActing] = useState(false);
+  const [confirming, setConfirming] = useState<LifecycleAction | null>(null);
   const [activity, setActivity] = useState<RfqActivity[]>([]);
   const [invitations, setInvitations] = useState<RfqInvitation[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -199,19 +239,10 @@ export default function RfqDetailsPage() {
   }
 
   async function runLifecycle(
-    action: "publish" | "close" | "cancel"
+    action: LifecycleAction
   ) {
     if (!rfq) return;
     if (isActing) return;
-    if (
-      action === "close" &&
-      !window.confirm("Close this RFQ? Suppliers will no longer be able to respond.")
-    ) return;
-    if (
-      action === "cancel" &&
-      !window.confirm("Cancel this RFQ? This action cannot be reversed.")
-    ) return;
-
     setIsActing(true);
     setActionError(null);
     setActionNotice(null);
@@ -240,6 +271,7 @@ export default function RfqDetailsPage() {
           : "The RFQ status could not be changed."
       );
     } finally {
+      setConfirming(null);
       setIsActing(false);
     }
   }
@@ -295,8 +327,7 @@ export default function RfqDetailsPage() {
             {user?.platform_role === "buyer" && rfq.status === "draft" && (
               <Button
                 type="button"
-                onClick={() => void runLifecycle("publish")}
-                isLoading={isActing}
+                onClick={() => setConfirming("publish")}
               >
                 Publish
               </Button>
@@ -305,40 +336,33 @@ export default function RfqDetailsPage() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => void runLifecycle("close")}
-                isLoading={isActing}
+                onClick={() => setConfirming("close")}
               >
-                Close
+                Close RFQ
               </Button>
             )}
-            {user?.platform_role === "supplier" && (
+            {rfq.status !== "draft" && user?.platform_role !== "admin" && (
               <Link
                 href={`/dashboard/quotations?rfqId=${encodeURIComponent(rfq.id)}`}
-                className="inline-flex h-10 items-center rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex h-10 items-center rounded-lg bg-[#0f2942] px-4 text-sm font-medium text-white hover:bg-[#163a5c]"
               >
-                {rfq.status === "published" ? "Respond with quotation" : "View quotation"}
+                {isBuyer
+                  ? "View quotations"
+                  : rfq.status === "published"
+                    ? "Quote on this RFQ"
+                    : "View your quotation"}
               </Link>
             )}
             {user?.platform_role === "buyer" &&
               ["draft", "published"].includes(rfq.status) && (
                 <Button
                   type="button"
-                  variant="danger"
-                  onClick={() => void runLifecycle("cancel")}
-                  isLoading={isActing}
+                  variant="danger-ghost"
+                  onClick={() => setConfirming("cancel")}
                 >
-                  Cancel
+                  Cancel RFQ
                 </Button>
               )}
-            {isBuyer && (
-              <Link
-                href="/dashboard/rfqs/create"
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#0f2942] px-4 text-sm font-medium text-white hover:bg-[#163a5c]"
-              >
-                <Plus aria-hidden="true" className="h-4 w-4" />
-                Create RFQ
-              </Link>
-            )}
           </>
         }
       />
@@ -493,7 +517,7 @@ export default function RfqDetailsPage() {
             {activity.map((entry) => (
               <div key={entry.id} className="py-3">
                 <p className="text-sm font-medium text-slate-900">
-                  {entry.action.replace("rfq.", "").replaceAll("_", " ")}
+                  {ACTIVITY_LABELS[entry.action] ?? entry.action}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
                   {formatDate(entry.created_at)}
@@ -570,6 +594,20 @@ export default function RfqDetailsPage() {
           </div>
         )}
       </Card>
+
+      {confirming && (
+        <ConfirmationDialog
+          open
+          onClose={() => {
+            if (!isActing) setConfirming(null);
+          }}
+          onConfirm={() => void runLifecycle(confirming)}
+          isLoading={isActing}
+          destructive={confirming !== "publish"}
+          cancelLabel="Go back"
+          {...CONFIRMATIONS[confirming]}
+        />
+      )}
     </div>
   );
 }

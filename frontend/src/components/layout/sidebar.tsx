@@ -21,9 +21,6 @@ import type { LucideIcon } from "lucide-react";
 import type { NavItem } from "@/config/navigation";
 import { APP_NAME } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@/contexts/auth-context";
-import { useRouter } from "next/navigation";
-import { LogOut } from "lucide-react";
 
 export interface SidebarProps {
   items: NavItem[];
@@ -33,16 +30,6 @@ export interface SidebarProps {
 
 export function Sidebar({ items, mobileOpen = false, onClose }: SidebarProps) {
   const pathname = usePathname();
-  const router = useRouter();
-  const { logout, isLoggingOut, logoutError } = useAuth();
-
-  const handleLogout = async () => {
-    const loggedOut = await logout();
-    if (loggedOut) {
-      onClose?.();
-      router.replace("/login");
-    }
-  };
 
   useEffect(() => {
     if (!mobileOpen || !onClose) return;
@@ -124,27 +111,6 @@ export function Sidebar({ items, mobileOpen = false, onClose }: SidebarProps) {
           </div>
         ))}
       </nav>
-
-      <div className="border-t border-white/10 px-3 py-4">
-        {logoutError && (
-          <p className="mb-2 px-2 text-xs leading-5 text-red-300" role="alert">
-            {logoutError.message}
-          </p>
-        )}
-        <button
-          type="button"
-          onClick={() => void handleLogout()}
-          disabled={isLoggingOut}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <LogOut aria-hidden="true" className="h-4 w-4" />
-          {isLoggingOut
-            ? "Logging out..."
-            : logoutError
-              ? "Retry logout"
-              : "Logout"}
-        </button>
-      </div>
     </div>
   );
 

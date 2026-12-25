@@ -2,41 +2,43 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Alert } from "@/components/common/alert";
+import { EmptyState } from "@/components/common/empty-state";
+import { ErrorState } from "@/components/common/error-state";
+import { LoadingState } from "@/components/common/loading-state";
+import { PageHeader } from "@/components/common/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { LoadingState } from "@/components/common/loading-state";
-import { ErrorState } from "@/components/common/error-state";
-import { EmptyState } from "@/components/common/empty-state";
-import { PageHeader } from "@/components/common/page-header";
-import { getNotifications, markNotificationRead } from "@/features/rfqs/services/rfq.service";
+import {
+  NOTIFICATIONS_CHANGED,
+  notificationLink,
+} from "@/features/rfqs/notifications";
+import {
+  getNotifications,
+  markNotificationRead,
+} from "@/features/rfqs/services/rfq.service";
+import { cn } from "@/lib/utils";
 import type { Notification } from "@/types/rfq";
 
-// Suppliers can open the quotation that a decision is about.
-function quotationHref(notification: Notification): string | null {
-  const rfqId = notification.payload?.rfqId;
-  const isDecision = ["quotation.accepted", "quotation.rejected"].includes(
-    notification.type
-  );
-  return isDecision && typeof rfqId === "string"
-    ? `/dashboard/quotations?rfqId=${encodeURIComponent(rfqId)}`
-    : null;
-}
+// Reading an invitation hides it from the quotations page, so it stays unread
+// until the supplier answers it there.
+const canMarkRead = (notification: Notification) =>
+  !notification.read_at && notification.type !== "rfq.invitation";
 
 export default function NotificationsPage() {
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [notifications, setNotifications] = useState<Notification[] | null>(null);
   const [isMarking, setIsMarking] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadNotifications = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
     try {
       setNotifications(await getNotifications());
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Unable to load notifications.");
-    } finally {
-      setIsLoading(false);
+      setLoadError(null);
+    } catch (failure) {
+      setLoadError(
+        failure instanceof Error ? failure.message : "Unable to load notifications."
+      );
     }
   }, []);
 
@@ -44,62 +46,109 @@ export default function NotificationsPage() {
     void Promise.resolve().then(() => loadNotifications());
   }, [loadNotifications]);
 
-  async function markRead(id: string) {
-    if (isMarking) return;
+  async function markRead(entries: Notification[]) {
     setIsMarking(true);
+    setError(null);
     try {
-      const updated = await markNotificationRead(id);
-      setNotifications((current) =>
-        current.map((notification) =>
-          notification.id === updated.id ? updated : notification
-        )
+      for (const entry of entries) {
+        const updated = await markNotificationRead(entry.id);
+        setNotifications((current) =>
+          (current ?? []).map((item) => (item.id === updated.id ? updated : item))
+        );
+      }
+    } catch (failure) {
+      setError(
+        failure instanceof Error ? failure.message : "Unable to mark as read."
       );
-    } catch (readError) {
-      setError(readError instanceof Error ? readError.message : "Unable to mark notification as read.");
     } finally {
+      window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED));
       setIsMarking(false);
     }
   }
 
-  if (isLoading) return <LoadingState label="Loading notifications..." />;
+  const unread = (notifications ?? []).filter(canMarkRead);
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Account" title="Notifications" />
-      {error && (
-        <ErrorState title="Notifications unavailable" description={error} action={<Button type="button" variant="outline" onClick={() => void loadNotifications()}>Retry</Button>} />
-      )}
-      <Card className="overflow-hidden">
-        {notifications.length === 0 ? (
-          <div className="p-5"><EmptyState title="No notifications" description="New RFQ invitations and activity will appear here." /></div>
-        ) : (
-          <div className="divide-y divide-slate-100">
+      <PageHeader
+        eyebrow="Account"
+        title="Notifications"
+        description="Updates on your RFQs, quotations and orders."
+        actions={
+          unread.length > 0 && (
+            <Button variant="outline" onClick={() => void markRead(unread)} isLoading={isMarking}>
+              Mark all as read
+            </Button>
+          )
+        }
+      />
+      {error && <Alert tone="error">{error}</Alert>}
+      {loadError ? (
+        <ErrorState
+          title="Notifications unavailable"
+          description={loadError}
+          action={<Button variant="outline" onClick={() => void loadNotifications()}>Retry</Button>}
+        />
+      ) : !notifications ? (
+        <LoadingState label="Loading notifications..." />
+      ) : notifications.length === 0 ? (
+        <EmptyState
+          title="No notifications"
+          description="Invitations, quotations and decisions will appear here."
+        />
+      ) : (
+        <Card className="overflow-hidden">
+          <ul className="divide-y divide-slate-100">
             {notifications.map((notification) => {
-              const href = quotationHref(notification);
+              const link = notificationLink(notification);
+              const isUnread = !notification.read_at;
               return (
-              <div key={notification.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-                <div>
-                  <p className="text-sm font-medium text-slate-900">{notification.message}</p>
-                  <p className="mt-1 text-xs text-slate-500">{new Date(notification.created_at).toLocaleString()}</p>
-                  {href && (
-                    <Link href={href} className="mt-1 inline-block text-sm font-medium text-teal-700 hover:underline">
-                      View quotation
-                    </Link>
+                <li
+                  key={notification.id}
+                  className={cn(
+                    "flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5",
+                    isUnread && "bg-teal-50/50"
                   )}
-                </div>
-                {!notification.read_at ? (
-                  <Button type="button" variant="outline" size="sm" onClick={() => void markRead(notification.id)} isLoading={isMarking}>
-                    Mark read
-                  </Button>
-                ) : (
-                  <span className="text-xs text-slate-500">Read</span>
-                )}
-              </div>
+                >
+                  <div>
+                    <p className={cn("text-sm text-slate-900", isUnread && "font-semibold")}>
+                      {isUnread && <span className="sr-only">Unread: </span>}
+                      {notification.message}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {new Date(notification.created_at).toLocaleString(undefined, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </p>
+                    {link && (
+                      <Link
+                        href={link.href}
+                        onClick={() => {
+                          if (canMarkRead(notification)) void markRead([notification]);
+                        }}
+                        className="mt-2 inline-block text-sm font-medium text-teal-700 hover:underline"
+                      >
+                        {link.label}
+                      </Link>
+                    )}
+                  </div>
+                  {canMarkRead(notification) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void markRead([notification])}
+                      disabled={isMarking}
+                    >
+                      Mark read
+                    </Button>
+                  )}
+                </li>
               );
             })}
-          </div>
-        )}
-      </Card>
+          </ul>
+        </Card>
+      )}
     </div>
   );
 }

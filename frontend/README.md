@@ -40,6 +40,8 @@ cookie is not available to Next.js server components.
 ## Rules to keep
 
 - Use `apiClient`, not `fetch`. It sends the cookies and the CSRF header.
+- Use `Alert` for messages, and `ConfirmationDialog` before anything that cannot be
+  undone. Do not use `window.confirm`.
 - Never store the access token. It stays in an HttpOnly cookie.
 - Hiding a button or page is only a convenience. The API must enforce the rule.
 - This Next.js version differs from older ones. Check

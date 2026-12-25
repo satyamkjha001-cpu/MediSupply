@@ -1,0 +1,78 @@
+import type { OrganizationMembership } from "@/types/organization";
+import type { QuotationDetail, QuotationItem } from "@/types/quotation";
+
+type PricedItem = Pick<
+  QuotationItem,
+  "offered_quantity" | "unit_price" | "currency" | "tax_percent"
+>;
+
+export interface CurrencyTotal {
+  currency: string;
+  subtotal: number;
+  tax: number;
+  total: number;
+}
+
+/** One total per currency; amounts in different currencies are never added. */
+export function calculateTotals(items: PricedItem[]): CurrencyTotal[] {
+  const totals = new Map<string, CurrencyTotal>();
+  for (const item of items) {
+    const currency = item.currency.toUpperCase();
+    // Rounded per line, as on the purchase order.
+    const subtotal = roundMoney(item.offered_quantity * item.unit_price);
+    const tax = roundMoney((subtotal * (item.tax_percent ?? 0)) / 100);
+    const entry = totals.get(currency) ?? { currency, subtotal: 0, tax: 0, total: 0 };
+    entry.subtotal += subtotal;
+    entry.tax += tax;
+    entry.total += subtotal + tax;
+    totals.set(currency, entry);
+  }
+  return [...totals.values()];
+}
+
+function roundMoney(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export function formatMoney(value: number, currency: string): string {
+  return `${currency} ${value.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function formatDateTime(value: string | null): string {
+  if (!value) return "Not provided";
+  return new Date(value).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+export function formatDay(value: string | null): string {
+  if (!value) return "Not provided";
+  return new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
+/** The latest version that was sent to the buyer. Drafts are still private. */
+export function getCurrentVersion(quotation: QuotationDetail) {
+  return quotation.versions
+    .filter((version) => version.status !== "draft")
+    .at(-1);
+}
+
+export function approvedOrganizations(
+  organizations: OrganizationMembership[],
+  role: "buyer" | "supplier"
+): OrganizationMembership[] {
+  return organizations.filter((organization) =>
+    organization.verifications.some(
+      (verification) =>
+        verification.role_type === role && verification.status === "approved"
+    )
+  );
+}
+
+export function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}

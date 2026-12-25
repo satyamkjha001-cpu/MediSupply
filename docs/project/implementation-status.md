@@ -26,7 +26,7 @@
   reset return `503` in production.
 - **Supplier pages:** buyers see a list only; no profile or listing pages.
 - **Browser testing:** the main buyer, supplier and admin pages were checked by
-  hand. Rejecting was not, and there are no automated browser tests.
+  hand. There are no automated browser tests.
 
 ## Not implemented
 

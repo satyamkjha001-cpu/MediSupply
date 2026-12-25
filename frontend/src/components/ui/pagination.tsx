@@ -17,6 +17,7 @@ export function Pagination({
   onPageChange,
 }: PaginationProps) {
   const safeTotalPages = Math.max(1, totalPages);
+  if (safeTotalPages === 1 && page === 1) return null;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-sm text-slate-600">

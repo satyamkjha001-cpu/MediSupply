@@ -4,6 +4,7 @@ import { LogOut, Menu, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
 import { Button } from "@/components/ui/button";
+import { NotificationBell } from "./notification-bell";
 
 export interface HeaderProps {
   onMenuToggle?: () => void;
@@ -49,13 +50,14 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-3">
+        <NotificationBell />
         {user && (
           <span className="hidden text-xs text-slate-500 md:inline">
             {user.first_name} {user.last_name}
           </span>
         )}
         {logoutError && (
-          <span className="hidden max-w-48 text-xs text-red-600 lg:inline">
+          <span className="max-w-48 text-xs text-red-600">
             {logoutError.message}
           </span>
         )}
@@ -73,9 +75,6 @@ export function Header({
             {logoutError ? "Retry logout" : "Logout"}
           </span>
         </Button>
-        <span className="hidden rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 sm:inline-flex">
-          Workspace preview
-        </span>
       </div>
     </header>
   );

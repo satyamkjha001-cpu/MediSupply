@@ -19,11 +19,11 @@ export function PageHeader({
   return (
     <div
       className={cn(
-        "flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between",
+        "flex flex-wrap items-end justify-between gap-x-6 gap-y-4",
         className
       )}
     >
-      <div className="min-w-0">
+      <div className="min-w-0 max-w-full">
         {eyebrow && (
           <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-teal-700">
             {eyebrow}
@@ -39,7 +39,7 @@ export function PageHeader({
         )}
       </div>
       {actions && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+        <div className="flex flex-wrap items-center gap-2">{actions}</div>
       )}
     </div>
   );
