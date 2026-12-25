@@ -119,38 +119,13 @@ Responsibilities:
 
 ## 7. Technology Stack
 
-### Backend
-
-- Node.js
-- JavaScript with ES Modules
-- Express.js 5
-- PostgreSQL
-- Prisma ORM (planned)
-- Zod validation (planned)
-
-### Security
-
-- JWT-based authentication (planned)
-- Password hashing using bcrypt (planned)
-- Helmet
-- CORS configuration
-- Role-based authorization (planned)
-- Request validation (planned)
-
-### Development Tools
-
-- Git and GitHub
-- Visual Studio Code
-- Bruno for API testing
-- DBeaver for database management
-- Docker for local database infrastructure
-- Nodemon for development
-
-### External Integrations
-
-- Zoho CRM (planned)
-- Webhook processing (planned)
-- Object storage for uploaded documents (planned)
+- Frontend: Next.js 16, React 19, TypeScript, Tailwind CSS
+- Backend: Node.js, Express 5, JavaScript ES modules
+- Database: PostgreSQL through `pg`, with no ORM
+- Security: Argon2id, JWT in HttpOnly cookies, CSRF protection, Helmet, CORS
+- Validation: hand-written validators; Zod is planned but not installed
+- Development tools: Git, Docker, DBeaver, Bruno, Nodemon
+- Planned integrations: Zoho CRM, webhooks, object storage for documents
 
 ## 8. High-Level Architecture
 
@@ -175,27 +150,10 @@ Refer to `ARCHITECTURE.md` for the detailed architecture.
 
 PostgreSQL is the primary relational database.
 
-The database will manage:
+The database has 23 tables covering users, organizations, products, RFQs,
+quotations, NDAs, documents, notifications, audit logs and integrations.
 
-- Users
-- Organizations
-- Organization memberships
-- Organization documents
-- Products
-- Product categories
-- Supplier product listings
-- RFQs
-- RFQ items
-- RFQ invitations
-- Quotations
-- Quotation items
-- NDA agreements
-- Documents
-- Audit logs
-- Notifications
-- Integration events
-
-Refer to `DATABASE.md` for the database design and relationships.
+Refer to [docs/database](docs/database/DATABASE.md) for the design and full schema.
 
 ## 10. Security Principles
 
@@ -249,12 +207,8 @@ The initial release focuses on:
 
 ## 13. Project Status
 
-**Current stage:** Initial backend scaffolding and requirements definition.
+Authentication, organization verification, RFQs and quotations work end to end in
+the backend and have frontend pages. NDA management, general documents, audit
+queries and external integrations are not built.
 
-The Express dependencies and project directory structure have been created.
-
-The PostgreSQL database design and backend implementation are still being developed.
-
-Do not assume a feature is implemented merely because its files or directories exist.
-
-See `PROGRESS.md` and `NEXT_TASK.md` for the current implementation status and next development task.
+See [implementation status](docs/project/implementation-status.md).

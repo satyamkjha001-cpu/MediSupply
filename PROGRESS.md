@@ -1,5 +1,9 @@
 # MediSupply Project Context and Progress
 
+> This is a dated work log. For the current state, read
+> [processx.md](processx.md) and
+> [implementation status](docs/project/implementation-status.md).
+
 ## A. Project Overview
 
 MediSupply is a B2B pharmaceutical procurement platform. The frontend uses
@@ -53,11 +57,11 @@ Frontend development uses `http://localhost:3000`; the backend is available at
   - `frontend/src/types/rfq.ts`
   - `frontend/src/types/common.ts`
   - `frontend/src/app/(dashboard)/dashboard/[...section]/page.tsx`
-  - `server/src/modules/rfq/routes/rfq.routes.js`
-  - `server/src/modules/rfq/controllers/rfq.controller.js`
-  - `server/src/modules/rfq/services/rfq.service.js`
-  - `server/src/modules/rfq/queries/rfq.queries.js`
-  - `server/src/modules/rfq/validators/rfq.validator.js`
+  - `server/src/modules/rfqs/routes/rfq.routes.js`
+  - `server/src/modules/rfqs/controllers/rfq.controller.js`
+  - `server/src/modules/rfqs/services/rfq.service.js`
+  - `server/src/modules/rfqs/queries/rfq.queries.js`
+  - `server/src/modules/rfqs/validators/rfq.validator.js`
   - `server/db/migrations/20261209_add_rfq_notifications.sql`
   - `server/db/migrations/20261209_add_quotation_decisions.sql`
   - `server/src/modules/quotations/routes/quotation.routes.js`
@@ -101,12 +105,13 @@ Frontend development uses `http://localhost:3000`; the backend is available at
 - [x] Implement RFQ details page.
 - [x] Add RFQ status display after backend lifecycle support was verified.
 - [ ] Add authenticated browser end-to-end coverage for login and complete RFQ flows.
-- [ ] Add RFQ-specific integration tests for lifecycle transitions, visibility,
+- [x] Add RFQ-specific integration tests for lifecycle transitions, visibility,
   invitations, activity, and notifications.
 - [ ] Configure a private persistent production document volume.
-- [ ] Finalize quotation state schema and implement the quotation module.
-- [ ] Implement quotation frontend workflows.
-- [ ] Run authenticated browser E2E quotation testing with real buyer/supplier accounts.
+- [x] Finalize quotation state schema and implement the quotation module.
+- [x] Implement quotation frontend workflows.
+- [ ] Browser-test buyer quotation listing, comparison, and decisions with a
+  usable buyer account.
 
 ## E. API Integration Status
 
@@ -115,40 +120,37 @@ Frontend development uses `http://localhost:3000`; the backend is available at
 | Login | Working | Existing frontend auth integration; browser E2E not run. |
 | Auth Me | Working | Existing frontend session restoration; browser E2E not run. |
 | Logout | Working | Existing frontend logout integration; browser E2E not run. |
-| RFQ List | Blocked | Frontend and route shape implemented. Authenticated browser/API verification is not complete. An unauthenticated call returned `401`, confirming the route is mounted and protected. |
-| RFQ Create | Blocked | Frontend form and `POST /organizations/:organizationId/rfqs` integration are implemented. Authenticated browser/API verification is not complete. An unauthenticated RFQ route check returned `401`, confirming protection. |
-| RFQ Details | Blocked | Frontend details view and `GET /rfqs/:id` service integration are implemented. Authenticated browser/API verification is not complete. An unauthenticated details request returned `401`, confirming protection. |
-| RFQ Edit | Blocked | Backend and frontend are implemented. Authenticated lifecycle testing remains unavailable. |
-| RFQ Lifecycle | Blocked | Publish, close, and cancel routes are implemented, but authenticated transition tests and browser E2E verification remain unavailable. |
-| Supplier RFQ Discovery | Blocked | Backend and frontend are implemented. Authenticated supplier discovery was not tested. |
-| RFQ Invitations | Blocked | Backend and frontend are implemented. Invitation authorization and delivery behavior require authenticated buyer/supplier testing. |
-| RFQ Activity | Blocked | Backend audit retrieval and frontend display are implemented; authenticated retrieval was not tested. |
-| Notifications | Blocked | Notification table, backend endpoints, and frontend page are implemented; delivery and read behavior require authenticated testing. |
+| RFQ List | Implemented | Authenticated API listing and organization authorization pass RFQ integration tests; buyer browser flow remains unverified. |
+| RFQ Create | Implemented | Draft creation and returned data are covered by RFQ integration tests; buyer browser submission remains unverified. |
+| RFQ Details | Implemented | API visibility checks pass; supplier browser opened a published RFQ detail page. |
+| RFQ Edit | Implemented | API edit and item replacement are covered by RFQ integration tests. |
+| RFQ Lifecycle | Implemented | Publish, close, and cancel transitions are covered by RFQ integration tests; buyer browser lifecycle remains unverified. |
+| Supplier RFQ Discovery | Implemented | Supplier API discovery is covered by integration tests and a published RFQ was opened in the supplier browser. |
+| RFQ Invitations | Implemented | Invitation authorization and duplicate handling pass RFQ integration tests. |
+| RFQ Activity | Implemented | Activity retrieval is covered by RFQ integration tests. |
+| Notifications | Implemented | Notification persistence and retrieval are covered by RFQ integration tests. |
 | Quotations Supplier Create/Submit | Working | Supplier create, draft edit, revision, submit, and withdraw routes are implemented and covered by isolated integration tests. |
 | Quotations Buyer List/Compare | Working | Buyer owner/admin RFQ quotation list and comparison routes are implemented and covered by isolated integration tests. |
 | Quotations Accept/Reject | Working | Submitted-version accept/reject routes, persisted decisions, awards, and RFQ awarded state are implemented and integration-tested. |
 
 ## F. Known Issues
 
-- Browser end-to-end testing was not available in this task.
-- RFQ list authentication, organization filtering, and live data rendering have
-  not been exercised with a valid buyer session.
-- RFQ creation submission and returned RFQ ID handling have not been exercised
-  with a valid authenticated buyer session.
-- RFQ details retrieval and missing-RFQ handling have not been exercised with
-  a valid authenticated session.
-- Publish, close, cancel, and update lifecycle operations are unavailable
-  because the backend has no corresponding routes or status-transition logic.
-- The backend RFQ route source is mounted, but resource-level organization
-  membership coverage should be validated before broader write workflows.
-- Authenticated RFQ lifecycle, supplier discovery, invitation, activity, and
-  notification flows have not been executed with real buyer/supplier accounts.
+- Supplier quotation browser verification passed; buyer quotation UI and
+  broader authenticated RFQ browser flows remain unverified.
+- RFQ listing, creation, edit, lifecycle, visibility, invitations, activity,
+  and notification behavior pass the backend integration suite. Buyer browser
+  flows remain unverified; supplier discovery and published RFQ details were
+  exercised as part of the quotation browser flow.
 
 ## G. Next Task
 
-Implement the Quotations frontend workflows on top of the verified backend:
-supplier create/edit/revise/submit/withdraw, buyer list/compare/accept/reject,
-version history, decision history, loading/error/empty states.
+Implemented the Quotations frontend workflow on top of the verified backend:
+supplier organization selection, RFQ offer creation, draft save, revision,
+submit, and withdraw actions; buyer RFQ quotation listing, submitted-quotation
+comparison, accept/reject decisions, loading/error/empty states, and decision
+history. Manual supplier browser verification passed. Buyer browser
+verification remains open because no usable buyer login credential was
+available; buyer API behavior and authorization passed integration tests.
 
 ## H. Development Decisions
 
@@ -163,14 +165,13 @@ version history, decision history, loading/error/empty states.
 - RFQ details use the backend `ApiResponse.data` envelope and the actual
   `items` array returned by `getRfqByIdQuery`. Missing product names display
   the returned product ID reference instead of invented catalog data.
-- **Lifecycle status:** Backend RFQ support currently provides draft creation,
-  RFQ list retrieval, and RFQ detail retrieval only. No publish, close, cancel,
-  or update route, controller, service method, validator, or status-transition
-  query exists. The frontend therefore displays the actual returned status and
-  exposes no lifecycle mutation buttons or simulated success behavior.
-- **Verification:** `npx tsc --noEmit`, `npm run lint`, and `npm run build`
-  passed after the status-badge update. A direct `PATCH /api/rfqs/1` check
-  returned `404`, confirming no supported PATCH lifecycle route was reached.
+- **Lifecycle status:** RFQ create/edit/list/detail, publish, close/cancel,
+  private invitations, and supplier discovery are implemented and covered by
+  RFQ integration tests. The buyer browser flow remains unverified.
+- **Verification:** The complete backend suite passes 40/40. Frontend type
+  checking, lint, and production build pass after the quotation updates. A
+  supplier browser session opened a published RFQ and completed quotation
+  creation and recovery.
 - **RFQ milestone implementation:** Draft edit replaces RFQ items transactionally;
   lifecycle transitions enforce draft/published/closed/cancelled rules; private
   invitations require approved supplier organizations and are unique per RFQ and
@@ -178,9 +179,12 @@ version history, decision history, loading/error/empty states.
   private RFQs with an invitation; RFQ activity is written to `audit_logs`; and
   invitation notifications are stored in the new `notifications` table.
 
-## Quotation Architecture Audit
+## Historical Quotation Architecture Audit
 
-### Verified current status
+The following audit records the state before the quotation backend and frontend
+were implemented. The verification sections below contain the current status.
+
+### Status at the time of the audit
 
 - RFQ backend routes, edit/lifecycle operations, private invitations, supplier
   discovery, activity, and notification APIs have been implemented and isolated
@@ -319,19 +323,69 @@ decision-state migration is finalized.
  - `cd server && npm test`
  - 40 tests passed, 0 failed.
  - RFQ and quotation backend syntax and module-loading checks passed.
-- **Browser/frontend verification:** BLOCKED
- - No quotation frontend implementation or browser E2E workflow was requested
-   in this backend phase.
-- **Known limitations:** No rejection status is stored on a quotation version;
- rejection is persisted in `quotation_decisions`. No frontend quotation
- workflows are implemented yet.
+- **Browser/frontend verification:** PARTIAL
+ - Supplier browser flow passed for RFQ navigation, quotation creation,
+   reload recovery, draft edit/save, submission, revision, and version history.
+ - Buyer browser flow was not run because no buyer login credential was
+   available; buyer actions and authorization are covered by API integration.
+- **Known limitations:** Acceptance and rejection are stored in
+ `quotation_decisions`, not as quotation-version statuses. Buyer UI remains
+ unverified in a browser.
 
 - **Database migration:** `20261209_add_rfq_notifications.sql` was applied to
   the development PostgreSQL database. It adds a notification table and unread
   recipient indexes. No RFQ invitation or RFQ table migration was needed because
   those tables and constraints already exist.
 
-## RFQ E2E Testing
+## Quotation Frontend/API Verification
+
+- Frontend endpoint paths match the mounted quotation routes and their
+  `ApiResponse.data` envelopes.
+- The create endpoint returns `latest_version`, not a `versions` array. The
+  frontend now fetches quotation details after creation before rendering
+  version history.
+- `GET /api/rfqs/:id/quotations/mine?supplier_organization_id=...` returns
+  `null` when no quote exists or the supplier's complete quotation history and
+  item data when one exists. It requires supplier role and active organization
+  membership; mutation endpoints retain approved-verification checks.
+- Reloading the supplier RFQ quotation page restored the existing draft and
+  latest version without creating a duplicate. Submitted versions and a later
+  draft/submitted revision remained visible in version history.
+- A browser create attempt exposed that `lead_time_days: null` was rejected
+  despite being an explicitly nullable frontend value. The validator now
+  accepts `null`; the focused and full backend suites pass with that case.
+- Supplier/buyer RFQ context controls are disabled during in-flight requests,
+  and buyer results are cleared before loading another RFQ to prevent stale
+  results from being shown under the new selection.
+- Supplier create/edit/revise/submit/withdraw mutations require active
+  membership and current approved supplier verification. A regression test
+  verifies pending verification blocks submission.
+- Buyer list/compare/decision routes require the buyer platform role and
+  owner/admin membership in the RFQ's buyer organization. Supplier routes
+  require the supplier platform role and services check active membership.
+- `cd server && node --test tests/integration/quotation-workflow.test.js`:
+  5 subtests passed, including authorization and workflow operations.
+- The quotation integration test now registers server teardown before fixture
+  setup and ends its PostgreSQL pool after cleanup; its focused run exits in
+  under one second rather than waiting for the pool idle timeout.
+- `cd server && npm test`: 40 passed, 0 failed. The earlier observed login
+  `500` did not recur; its root cause was not recoverable from that run.
+- `cd frontend && npx tsc --noEmit && npm run lint && npm run build`: passed
+  after the final UI changes.
+- Manual supplier browser verification passed on the local dev server:
+  published RFQ response link, creation, page reload restoration, draft save,
+  submit, revision, and history. The initial nullable lead-time 400 was fixed
+  and the browser create then succeeded.
+- Buyer list/comparison/accept/reject/decision-history and authorization
+  passed through integration tests, but buyer UI was not browser-tested because
+  no usable buyer credential was available.
+- The temporary browser fixture (RFQ, quotation, users, organizations, and
+  related records) was removed transactionally and its exact identifiers were
+  verified absent afterward.
+- Next.js dev emitted instant-navigation diagnostics while rendering routes;
+  they did not prevent the tested supplier quotation page from rendering.
+
+## Historical RFQ E2E Testing (2026-12-09)
 
 - **Environment readiness:** PASS
   - PostgreSQL was reachable through the backend connection.
@@ -346,7 +400,9 @@ decision-state migration is finalized.
     but no login credentials were available for a real buyer session.
   - The repository test-session value did not produce an authenticated
     `/api/auth/me` response.
-  - No account was created and no database record was altered.
+  - This earlier RFQ-only attempt created no account or fixture data. The later
+    quotation-specific supplier browser run used a temporary fixture that was
+    removed after verification.
 - **RFQ listing:** PASS
   - Authenticated isolated integration created and listed a buyer RFQ.
 - **RFQ creation:** PASS
@@ -428,10 +484,10 @@ server/src/
   config/                           environment, cookies, PostgreSQL pool
   middleware/                       authentication, CSRF, errors, RBAC
   modules/auth/                     registration, login, logout, /me
-  modules/shared/users/             self-service profile and admin role change
-  modules/shared/organizations/     organization CRUD and membership setup
-  modules/shared/products/          shared product catalog
-  modules/supplier/                 supplier registration, discovery, listings
+  modules/users/                    self-service profile and admin role change
+  modules/organizations/            organization CRUD and membership setup
+  modules/products/                 shared product catalog
+  modules/suppliers/                supplier registration, discovery, listings
   routes/index.routes.js             mounted API modules
   utils/                             JWT, password, errors, constants
 server/db/migrations/                additive SQL migrations
@@ -544,24 +600,28 @@ verification, document, link, and audit tables were reused.
 ## Mounted API module responsibilities
 
 - `server/src/modules/auth/`: registration, login, logout, and current session.
-- `server/src/modules/shared/users/`: own-user profile operations and
+- `server/src/modules/users/`: own-user profile operations and
   admin-controlled platform-role assignment.
-- `server/src/modules/shared/organizations/`: organization CRUD; onboarding,
+- `server/src/modules/organizations/`: organization CRUD; onboarding,
   owner membership, verification, authorized document handling, admin review,
   and verification audit events.
-- `server/src/modules/shared/organizations/services/private-document-storage.js`:
+- `server/src/modules/organizations/services/private-document-storage.js`:
   private development filesystem adapter. Document binaries are never served
   as public static files or by storage key.
-- `server/src/modules/shared/products/`: public shared product reads and
+- `server/src/modules/products/`: public shared product reads and
   admin-only catalog writes.
-- `server/src/modules/supplier/`: supplier onboarding/discovery and
+- `server/src/modules/suppliers/`: supplier onboarding/discovery and
   organization-scoped supplier product listings.
+- `server/src/modules/rfqs/`: buyer RFQ lifecycle, supplier discovery and
+  invitations, activity, and organization-scoped authorization.
+- `server/src/modules/quotations/`: supplier quotation versions and lifecycle,
+  buyer comparison and decisions, and supplier/buyer authorization.
 - `server/src/routes/index.routes.js` mounts health, auth, users, organizations,
-  products, and suppliers. Verification document and review endpoints are
-  mounted under `/api/organizations`; a general-purpose documents API, Buyer,
-  RFQ, quotation, NDA, and audit-query routes are not mounted.
+  products, suppliers, RFQ routes, and quotation routes. Verification document
+  and review endpoints are mounted under `/api/organizations`; no general
+  purpose documents API, NDA routes, or audit-query routes are mounted.
 
-## Validation and testing
+## Historical validation and testing (organization-verification milestone)
 
 **Executed in this task:**
 
@@ -576,16 +636,16 @@ verification, document, link, and audit tables were reused.
 - `cd server && npm audit`: reported 2 moderate `minimatch` advisories through
   `nodemon`; the suggested fix requires a forced `nodemon` version change and
   was not applied as part of this feature.
-- Browser end-to-end testing was not performed.
+- Browser end-to-end testing was not performed during this earlier milestone.
 
 ## Next milestones and known limits
 
 1. Configure a private persistent production document volume or implement a
    separately approved private object-storage adapter.
-2. Implement and protect RFQ/quotation workflows before documenting their
-   routes as available.
+2. Complete buyer quotation browser verification and authenticated RFQ
+   browser flows before documenting those user journeys as end-to-end verified.
 3. Add automated browser tests for onboarding, document submission, admin
-   review, and existing auth/session behavior when browser infrastructure is
+   review, and existing auth/session behavior when usable test credentials are
    available.
 
 There is no refresh-token rotation or server-side JWT revocation. Logout
@@ -598,7 +658,7 @@ Prisma, Firebase Auth, browser-stored JWTs, or unrelated auth features.
 ### Backend Phase 2A — Shared Organizations and Products
 
 The route/controller/service/validator files were relocated beneath
-`server/src/modules/shared/`. Existing mounted prefixes remained
+`server/src/modules/shared/` (since moved up to `server/src/modules/`). Existing mounted prefixes remained
 `/api/organizations`, `/api/products`, and `/api/suppliers`; Supplier remains a
 separate module and Buyer route source is not mounted. The original source
 reorganization was documented as changing no business logic or SQL.
