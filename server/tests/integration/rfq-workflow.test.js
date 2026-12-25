@@ -63,7 +63,9 @@ test('RFQ lifecycle, visibility, invitations, activity, and authorization', asyn
                 ['buyerA', 'buyer'],
                 ['buyerB', 'buyer'],
                 ['supplierA', 'supplier'],
-                ['supplierB', 'supplier']
+                ['supplierB', 'supplier'],
+                ['buyerMember', 'buyer'],
+                ['admin', 'admin']
             ]) {
                 const result = await client.query(
                     `INSERT INTO users
@@ -101,6 +103,12 @@ test('RFQ lifecycle, visibility, invitations, activity, and authorization', asyn
                     [organizations[key], role]
                 );
             }
+            await client.query(
+                `INSERT INTO organization_members
+                    (organization_id, user_id, membership_role, status)
+                 VALUES ($1, $2, 'member', 'active')`,
+                [organizations.buyerA, users.buyerMember.id]
+            );
 
             await client.query('COMMIT');
         } catch (error) {
@@ -316,6 +324,19 @@ test('RFQ lifecycle, visibility, invitations, activity, and authorization', asyn
                 }
             );
             assert.equal(inviteResponse.status, 201);
+            const inviteBody = await inviteResponse.json();
+            const invitationNotification = await dbPool.query(
+                `SELECT payload, read_at
+                 FROM notifications
+                 WHERE type = 'rfq.invitation'
+                   AND recipient_user_id = $1
+                   AND payload->>'rfqId' = $2
+                   AND payload->>'invitationId' = $3
+                 LIMIT 1`,
+                [users.supplierA.id, String(privateRfq.id), String(inviteBody.data.id)]
+            );
+            assert.equal(invitationNotification.rows.length, 1);
+            assert.equal(invitationNotification.rows[0].read_at, null);
 
             const duplicateResponse = await makeRequest(
                 baseUrl,
@@ -358,6 +379,63 @@ test('RFQ lifecycle, visibility, invitations, activity, and authorization', asyn
             );
             assert.equal(supplierAAfter.status, 200);
 
+            const invitationRow = await dbPool.query(
+                `SELECT id
+                 FROM rfq_invitations
+                 WHERE rfq_id = $1
+                   AND supplier_organization_id = $2`,
+                [privateRfq.id, organizations.supplierA]
+            );
+            const invitationId = invitationRow.rows[0].id;
+
+            await dbPool.query(
+                `UPDATE organization_verifications
+                 SET status = 'pending'
+                 WHERE organization_id = $1
+                   AND role_type = 'supplier'`,
+                [organizations.supplierA]
+            );
+            try {
+                const unverifiedResponse = await makeRequest(
+                    baseUrl,
+                    `/api/rfqs/${privateRfq.id}/invitations/${invitationId}`,
+                    {
+                        user: users.supplierA,
+                        method: 'PATCH',
+                        body: { status: 'accepted' }
+                    }
+                );
+                assert.equal(unverifiedResponse.status, 403);
+            } finally {
+                await dbPool.query(
+                    `UPDATE organization_verifications
+                     SET status = 'approved'
+                     WHERE organization_id = $1
+                       AND role_type = 'supplier'`,
+                    [organizations.supplierA]
+                );
+            }
+
+            const acceptedResponse = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${privateRfq.id}/invitations/${invitationId}`,
+                {
+                    user: users.supplierA,
+                    method: 'PATCH',
+                    body: { status: 'accepted' }
+                }
+            );
+            assert.equal(acceptedResponse.status, 200);
+            const readInvitationNotification = await dbPool.query(
+                `SELECT read_at
+                 FROM notifications
+                 WHERE type = 'rfq.invitation'
+                   AND payload->>'invitationId' = $1
+                 LIMIT 1`,
+                [String(invitationId)]
+            );
+            assert.ok(readInvitationNotification.rows[0].read_at !== null);
+
             const supplierBAfter = await makeRequest(
                 baseUrl,
                 `/api/rfqs/${privateRfq.id}`,
@@ -382,6 +460,62 @@ test('RFQ lifecycle, visibility, invitations, activity, and authorization', asyn
             assert.equal(supplierBDiscovery.status, 200);
             const supplierBDiscoveryBody = await supplierBDiscovery.json();
             assert.ok(!supplierBDiscoveryBody.data.some((rfq) => String(rfq.id) === String(privateRfq.id)));
+
+            const terminalCreateResponse = await makeRequest(
+                baseUrl,
+                `/api/organizations/${organizations.buyerA}/rfqs`,
+                {
+                    user: users.buyerA,
+                    method: 'POST',
+                    body: {
+                        title: 'Terminal invitation RFQ',
+                        visibility: 'private',
+                        currency: 'INR',
+                        submission_deadline: '2030-01-01T00:00:00.000Z',
+                        items: [{ product_name: 'Terminal item', required_quantity: 1 }]
+                    }
+                }
+            );
+            assert.equal(terminalCreateResponse.status, 201);
+            const terminalRfq = (await terminalCreateResponse.json()).data;
+            rfqIds.push(terminalRfq.id);
+
+            const terminalInviteResponse = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${terminalRfq.id}/invitations`,
+                {
+                    user: users.buyerA,
+                    method: 'POST',
+                    body: { supplier_organization_id: organizations.supplierA }
+                }
+            );
+            assert.equal(terminalInviteResponse.status, 201);
+
+            const terminalInvitationRow = await dbPool.query(
+                `SELECT id
+                 FROM rfq_invitations
+                 WHERE rfq_id = $1
+                   AND supplier_organization_id = $2`,
+                [terminalRfq.id, organizations.supplierA]
+            );
+
+            const cancelTerminalResponse = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${terminalRfq.id}/cancel`,
+                { user: users.buyerA, method: 'POST' }
+            );
+            assert.equal(cancelTerminalResponse.status, 200);
+
+            const terminalResponse = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${terminalRfq.id}/invitations/${terminalInvitationRow.rows[0].id}`,
+                {
+                    user: users.supplierA,
+                    method: 'PATCH',
+                    body: { status: 'accepted' }
+                }
+            );
+            assert.equal(terminalResponse.status, 409);
 
             const cancelResponse = await makeRequest(
                 baseUrl,
@@ -463,6 +597,23 @@ test('RFQ lifecycle, visibility, invitations, activity, and authorization', asyn
             );
             assert.equal(editPublished.status, 409);
 
+            // An outsider must not learn that the published RFQ exists.
+            const outsiderEdit = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${rfq.id}`,
+                {
+                    user: users.buyerB,
+                    method: 'PATCH',
+                    body: {
+                        title: 'Outsider edit attempt',
+                        currency: 'INR',
+                        submission_deadline: '2030-01-01T00:00:00.000Z',
+                        items: [{ product_name: 'Outsider', required_quantity: 2 }]
+                    }
+                }
+            );
+            assert.equal(outsiderEdit.status, 404);
+
             const activity = await makeRequest(
                 baseUrl,
                 `/api/rfqs/${rfq.id}/activity`,
@@ -471,6 +622,34 @@ test('RFQ lifecycle, visibility, invitations, activity, and authorization', asyn
             assert.equal(activity.status, 200);
             const activityBody = await activity.json();
             assert.ok(activityBody.data.some((entry) => entry.action === 'rfq.published'));
+
+            const memberActivity = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${rfq.id}/activity`,
+                { user: users.buyerMember }
+            );
+            assert.equal(memberActivity.status, 200);
+
+            const adminActivity = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${rfq.id}/activity`,
+                { user: users.admin }
+            );
+            assert.equal(adminActivity.status, 200);
+
+            const supplierActivity = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${rfq.id}/activity`,
+                { user: users.supplierA }
+            );
+            assert.equal(supplierActivity.status, 404);
+
+            const unrelatedBuyerActivity = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${rfq.id}/activity`,
+                { user: users.buyerB }
+            );
+            assert.equal(unrelatedBuyerActivity.status, 404);
         });
 
         await t.test('activity and invitation notifications persist and remain owner-scoped', async () => {
@@ -528,6 +707,72 @@ test('RFQ lifecycle, visibility, invitations, activity, and authorization', asyn
                 }
             );
             assert.equal(invalidCreate.status, 400);
+
+            // Catalog items may be given by product ID alone.
+            const createWithProduct = (productId) => makeRequest(
+                baseUrl,
+                `/api/organizations/${organizations.buyerA}/rfqs`,
+                {
+                    user: users.buyerA,
+                    method: 'POST',
+                    body: {
+                        title: 'Catalog item RFQ',
+                        currency: 'INR',
+                        submission_deadline: '2030-01-01T00:00:00.000Z',
+                        items: [{ product_id: productId, required_quantity: 5 }]
+                    }
+                }
+            );
+            const product = await dbPool.query(
+                `INSERT INTO products (name) VALUES ('RFQ test product') RETURNING id`
+            );
+            const productId = product.rows[0].id;
+            try {
+                const catalogRfq = await createWithProduct(productId);
+                assert.equal(catalogRfq.status, 201);
+                const catalogRfqBody = (await catalogRfq.json()).data;
+                assert.equal(catalogRfqBody.items[0].product_id, productId);
+                assert.equal(catalogRfqBody.items[0].product_name, 'RFQ test product');
+                await dbPool.query('DELETE FROM rfq_items WHERE rfq_id = $1', [catalogRfqBody.id]);
+                await dbPool.query('DELETE FROM rfqs WHERE id = $1', [catalogRfqBody.id]);
+            } finally {
+                await dbPool.query('DELETE FROM products WHERE id = $1', [productId]);
+            }
+            const unknownProduct = await createWithProduct('9223372036854775807');
+            assert.equal(unknownProduct.status, 400);
+
+            const invalidNotification = await makeRequest(
+                baseUrl,
+                '/api/notifications/99999999999999999999/read',
+                { user: users.buyerA, method: 'PATCH' }
+            );
+            assert.equal(invalidNotification.status, 400);
+            assert.equal(
+                (await invalidNotification.json()).errorCode,
+                'INVALID_NOTIFICATION_ID'
+            );
+
+            const repeatedSearch = await makeRequest(
+                baseUrl,
+                `/api/rfqs/discovery?supplier_organization_id=${organizations.supplierA}&search=a&search=b`,
+                { user: users.supplierA }
+            );
+            assert.equal(repeatedSearch.status, 200);
+
+            const malformedJson = await fetch(`${baseUrl}/api/auth/login`, {
+                method: 'POST',
+                headers: {
+                    Origin: 'http://localhost:3000',
+                    'Content-Type': 'application/json'
+                },
+                body: '{'
+            });
+            assert.equal(malformedJson.status, 400);
+            assert.equal((await malformedJson.json()).errorCode, 'INVALID_JSON');
+
+            const unknownRoute = await fetch(`${baseUrl}/api/does-not-exist`);
+            assert.equal(unknownRoute.status, 404);
+            assert.equal((await unknownRoute.json()).errorCode, 'ROUTE_NOT_FOUND');
         });
     } finally {
         if (!server.listening) return;

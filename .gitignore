@@ -6,119 +6,54 @@ node_modules/
 .env.*
 !.env.example
 
-# Private development documentation
-DEVELOPER_GUIDE.md
+# Private uploaded verification documents (development storage)
+server/private-storage/
 
-# Build output
+# Build output, tests and tool caches
 dist/
 build/
 coverage/
-
-# Logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-pnpm-debug.log*
-
-# Operating system files
-.DS_Store
-Thumbs.db
-
-# Editors and IDEs
-.vscode/
-.idea/
-
-# Temporary files
-*.tmp
-*.temp
-*.swp
-*.swo
-
-# Test and tool caches
 .nyc_output/
 .eslintcache
 .cache/
 
-# Local database files
-*.sqlite
-*.sqlite3
-*.db
-
-
-# ==========================================
-# Dependencies
-# ==========================================
-node_modules/
-**/node_modules/
-
-# ==========================================
-# Environment variables and secrets
-# ==========================================
-.env
-.env.*
-!.env.example
-
-# ==========================================
 # Logs
-# ==========================================
 logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
-# ==========================================
-# Build output
-# ==========================================
-dist/
-build/
-coverage/
-.nyc_output/
-
-# ==========================================
 # Operating system files
-# ==========================================
 .DS_Store
 .AppleDouble
 .LSOverride
 Thumbs.db
 
-# ==========================================
-# IDE and editor settings
-# ==========================================
-.idea/
+# Editors and IDEs
 .vscode/
+.idea/
 *.swp
 *.swo
 
-# ==========================================
 # Temporary files
-# ==========================================
 tmp/
 temp/
 *.tmp
+*.temp
 *.bak
 
-# ==========================================
 # Local database files
-# ==========================================
 *.sqlite
 *.sqlite3
 *.db
 
-# ==========================================
-# Local project notes and personal files
-# ==========================================
-AI_CONTEXT.md
-START_HERE.md
-
-# ==========================================
 # Local API testing files
-# ==========================================
 server/requests/
-
+cookies.txt
 
 # Personal AI and development notes
+DEVELOPER_GUIDE.md
 AI_INSTRUCTIONS.md
 AI_CONTEXT.md
 START_HERE.md

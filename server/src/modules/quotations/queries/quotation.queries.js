@@ -1,3 +1,4 @@
+// The quotation with the RFQ details needed for permission checks.
 export const getQuotationWithContextQuery = `
     SELECT
         q.*,
@@ -12,6 +13,15 @@ export const getQuotationWithContextQuery = `
     WHERE q.id = $1
 `;
 
+export const findSupplierQuotationByRfqQuery = `
+    SELECT id
+    FROM quotations
+    WHERE rfq_id = $1
+      AND supplier_organization_id = $2
+`;
+
+// All versions, oldest first, each with its items as a JSON array. Includes
+// drafts: callers must filter them out for buyers.
 export const getQuotationVersionsQuery = `
     SELECT
         qv.*,
@@ -39,6 +49,7 @@ export const getQuotationVersionsQuery = `
     ORDER BY qv.version_number ASC
 `;
 
+// For buyers: excludes drafts and quotations that were never submitted.
 export const getRfqQuotationsQuery = `
     SELECT
         q.id,
@@ -61,15 +72,23 @@ export const getRfqQuotationsQuery = `
             )
             FROM quotation_versions qv
             WHERE qv.quotation_id = q.id
+              AND qv.status <> 'draft'
             ORDER BY qv.version_number DESC
             LIMIT 1
         ) AS latest_version
     FROM quotations q
     JOIN organizations o ON o.id = q.supplier_organization_id
     WHERE q.rfq_id = $1
+      AND EXISTS (
+          SELECT 1
+          FROM quotation_versions qv
+          WHERE qv.quotation_id = q.id
+            AND qv.status <> 'draft'
+      )
     ORDER BY q.created_at DESC
 `;
 
+// estimated_total leaves out tax and does not convert currencies.
 export const getRfqQuotationComparisonQuery = `
     SELECT
         q.id AS quotation_id,

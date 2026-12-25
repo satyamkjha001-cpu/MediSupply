@@ -1,3 +1,11 @@
+// Quotations: what suppliers offer and how buyers decide.
+//
+// A supplier organization has one quotation per RFQ. Prices live in numbered
+// versions: draft -> submitted -> withdrawn. Buyers never see drafts. Accepting
+// a submitted version awards the RFQ and ends quoting.
+//
+// Writes run in a transaction and lock the RFQ row where its status matters.
+
 import dbPool from '../../../config/database.js';
 import {
     badRequest,
@@ -6,12 +14,14 @@ import {
     notFound
 } from '../../../utils/error.utils.js';
 import {
+    findSupplierQuotationByRfqQuery,
     getQuotationWithContextQuery,
     getQuotationVersionsQuery,
     getRfqQuotationsQuery,
     getRfqQuotationComparisonQuery
 } from '../queries/quotation.queries.js';
 
+// IDs are compared as text because pg returns bigint columns as strings.
 const getRfqItems = async (client, rfqId) => {
     const result = await client.query(
         `SELECT id
@@ -32,6 +42,8 @@ const normalizeOfferItems = (items) =>
         lead_time_days: item.lead_time_days ?? null
     }));
 
+// The database only checks that an RFQ item exists, not that it is part of this
+// RFQ, so a supplier could otherwise price items of another one.
 const validateOfferItemsBelongToRfq = async (client, rfqId, items) => {
     const rfqItemIds = await getRfqItems(client, rfqId);
     for (const item of items) {
@@ -44,9 +56,14 @@ const validateOfferItemsBelongToRfq = async (client, rfqId, items) => {
     }
 };
 
-const checkSupplierEligibility = async (client, rfq, supplierOrganizationId, userId) => {
+// Answers 404 rather than 403, so outsiders cannot learn which IDs exist.
+const requireActiveSupplierMembership = async (
+    client,
+    supplierOrganizationId,
+    userId
+) => {
     const membership = await client.query(
-        `SELECT membership_role
+        `SELECT 1
          FROM organization_members
          WHERE organization_id = $1
            AND user_id = $2
@@ -57,7 +74,18 @@ const checkSupplierEligibility = async (client, rfq, supplierOrganizationId, use
     if (membership.rows.length === 0) {
         throw notFound('Supplier organization not found.');
     }
+};
 
+const requireApprovedSupplierMembership = async (
+    client,
+    supplierOrganizationId,
+    userId
+) => {
+    await requireActiveSupplierMembership(
+        client,
+        supplierOrganizationId,
+        userId
+    );
     const verification = await client.query(
         `SELECT status
          FROM organization_verifications
@@ -72,7 +100,19 @@ const checkSupplierEligibility = async (client, rfq, supplierOrganizationId, use
     ) {
         throw forbidden('An approved supplier organization is required.');
     }
+};
 
+// Everything that must be true before a supplier may start a quotation. A private
+// RFQ without an invitation looks the same as one that does not exist.
+const checkSupplierEligibility = async (client, rfq, supplierOrganizationId, userId) => {
+    await requireApprovedSupplierMembership(
+        client,
+        supplierOrganizationId,
+        userId
+    );
+    if (String(rfq.buyer_organization_id) === String(supplierOrganizationId)) {
+        throw forbidden('An organization cannot quote on its own RFQ.');
+    }
     if (rfq.status !== 'published') {
         throw conflict(
             `Quotations can only be submitted for published RFQs. Current status: ${rfq.status}.`,
@@ -96,6 +136,61 @@ const checkSupplierEligibility = async (client, rfq, supplierOrganizationId, use
     }
 };
 
+// Checked again on every later action, because approval or an invitation can be
+// lost after the quotation was created.
+const requirePrivateRfqInvitationEligibility = async (
+    client,
+    quotation,
+    supplierOrganizationId,
+    userId
+) => {
+    await requireApprovedSupplierMembership(
+        client,
+        supplierOrganizationId,
+        userId
+    );
+    if (quotation.rfq_visibility !== 'private') {
+        return;
+    }
+    const invitation = await client.query(
+        `SELECT id
+         FROM rfq_invitations
+         WHERE rfq_id = $1
+           AND supplier_organization_id = $2
+           AND status IN ('pending', 'accepted')
+         LIMIT 1`,
+        [quotation.rfq_id, supplierOrganizationId]
+    );
+    if (invitation.rows.length === 0) {
+        throw notFound('RFQ not found.');
+    }
+};
+
+// Locks the RFQ row and returns its current status. Callers must use this
+// status: one read before the lock may be stale after a concurrent award.
+const requireSubmissionDeadlineOpen = async (client, rfqId) => {
+    const result = await client.query(
+        `SELECT status,
+                submission_deadline <= CURRENT_TIMESTAMP AS deadline_passed
+         FROM rfqs
+         WHERE id = $1
+         FOR UPDATE`,
+        [rfqId]
+    );
+    if (
+        result.rows.length === 0 ||
+        result.rows[0].deadline_passed
+    ) {
+        throw conflict(
+            'The RFQ submission deadline has passed.',
+            'QUOTATION_SUBMISSION_DEADLINE_PASSED'
+        );
+    }
+    return result.rows[0].status;
+};
+
+// Runs on the caller's transaction, so an action and its audit entry are saved
+// together or not at all. Entries hang off the RFQ to form one timeline.
 const recordActivity = async (
     client,
     { actorUserId, organizationId, rfqId, action, oldValues = null, newValues }
@@ -117,6 +212,7 @@ const recordActivity = async (
     );
 };
 
+// One notification per active member, so each person has their own read state.
 const notifyOrganizationUsers = async (
     client,
     organizationId,
@@ -147,6 +243,8 @@ const notifyOrganizationUsers = async (
     }
 };
 
+// Also locks the RFQ row. Inside a transaction, this makes competing decisions
+// and submissions on the same RFQ wait for each other.
 const requireBuyerRfqOwner = async (client, rfqId, userId) => {
     const rfq = await client.query(
         `SELECT *
@@ -176,6 +274,8 @@ const requireBuyerRfqOwner = async (client, rfqId, userId) => {
     return rfq.rows[0];
 };
 
+// Decides who may read a quotation: any admin, the supplier's members, or the
+// buyer's owners and admins.
 const getQuotationForUser = async (client, quotationId, userId, platformRole) => {
     const result = await client.query(
         getQuotationWithContextQuery,
@@ -189,18 +289,12 @@ const getQuotationForUser = async (client, quotationId, userId, platformRole) =>
     if (platformRole === 'admin') return quotation;
 
     if (platformRole === 'supplier') {
-        const membership = await client.query(
-            `SELECT 1
-             FROM organization_members
-             WHERE organization_id = $1
-               AND user_id = $2
-               AND status = 'active'
-             LIMIT 1`,
-            [quotation.supplier_organization_id, userId]
+        await requirePrivateRfqInvitationEligibility(
+            client,
+            quotation,
+            quotation.supplier_organization_id,
+            userId
         );
-        if (membership.rows.length === 0) {
-            throw notFound('Quotation not found.');
-        }
         return quotation;
     }
 
@@ -220,12 +314,34 @@ const getQuotationForUser = async (client, quotationId, userId, platformRole) =>
         ) {
             throw notFound('Quotation not found.');
         }
+
+        // A quotation that was never submitted is private to the supplier.
+        const submitted = await client.query(
+            `SELECT 1
+             FROM quotation_versions
+             WHERE quotation_id = $1
+               AND status <> 'draft'
+             LIMIT 1`,
+            [quotationId]
+        );
+        if (submitted.rows.length === 0) {
+            throw notFound('Quotation not found.');
+        }
         return quotation;
     }
 
     throw forbidden();
 };
 
+// Buyers must never see the prices or notes of an unsubmitted draft.
+const getVisibleVersions = async (client, quotationId, platformRole) => {
+    const result = await client.query(getQuotationVersionsQuery, [quotationId]);
+    return platformRole === 'buyer'
+        ? result.rows.filter((version) => version.status !== 'draft')
+        : result.rows;
+};
+
+// Creates the quotation with version 1 as a draft. The buyer is not told yet.
 export const createQuotationService = async (
     rfqId,
     userId,
@@ -250,6 +366,7 @@ export const createQuotationService = async (
             supplierOrganizationId,
             userId
         );
+        await requireSubmissionDeadlineOpen(client, rfqId);
         await validateOfferItemsBelongToRfq(client, rfqId, data.items);
 
         const quotationResult = await client.query(
@@ -316,13 +433,6 @@ export const createQuotationService = async (
                 versionNumber: version.version_number
             })
         });
-        await notifyOrganizationUsers(
-            client,
-            rfq.buyer_organization_id,
-            'quotation.created',
-            'A supplier submitted a quotation draft.',
-            { rfqId: String(rfqId), quotationId: String(quotation.id) }
-        );
 
         await client.query('COMMIT');
         return {
@@ -337,6 +447,22 @@ export const createQuotationService = async (
     }
 };
 
+const getQuotationWithClient = async (
+    client,
+    quotationId,
+    userId,
+    platformRole
+) => {
+    const quotation = await getQuotationForUser(
+        client,
+        quotationId,
+        userId,
+        platformRole
+    );
+    const versions = await getVisibleVersions(client, quotationId, platformRole);
+    return { ...quotation, versions };
+};
+
 export const getQuotationService = async (
     quotationId,
     userId,
@@ -344,17 +470,64 @@ export const getQuotationService = async (
 ) => {
     const client = await dbPool.connect();
     try {
-        const quotation = await getQuotationForUser(
+        return await getQuotationWithClient(
             client,
             quotationId,
             userId,
             platformRole
         );
-        const versions = await client.query(
-            getQuotationVersionsQuery,
-            [quotationId]
+    } finally {
+        client.release();
+    }
+};
+
+// Lets the supplier pick up where they left off. Returns null if none exists.
+export const getSupplierQuotationForRfqService = async (
+    rfqId,
+    userId,
+    supplierOrganizationId
+) => {
+    const client = await dbPool.connect();
+    try {
+        await requireApprovedSupplierMembership(
+            client,
+            supplierOrganizationId,
+            userId
         );
-        return { ...quotation, versions: versions.rows };
+        const rfq = await client.query(
+            'SELECT id, visibility FROM rfqs WHERE id = $1',
+            [rfqId]
+        );
+        if (rfq.rows.length === 0) {
+            throw notFound('RFQ not found.');
+        }
+        if (rfq.rows[0].visibility === 'private') {
+            const invitation = await client.query(
+                `SELECT id
+                 FROM rfq_invitations
+                 WHERE rfq_id = $1
+                   AND supplier_organization_id = $2
+                   AND status IN ('pending', 'accepted')
+                 LIMIT 1`,
+                [rfqId, supplierOrganizationId]
+            );
+            if (invitation.rows.length === 0) {
+                throw notFound('RFQ not found.');
+            }
+        }
+        const result = await client.query(
+            findSupplierQuotationByRfqQuery,
+            [rfqId, supplierOrganizationId]
+        );
+        if (result.rows.length === 0) {
+            return null;
+        }
+        return await getQuotationWithClient(
+            client,
+            result.rows[0].id,
+            userId,
+            'supplier'
+        );
     } finally {
         client.release();
     }
@@ -373,16 +546,13 @@ export const getQuotationVersionsService = async (
             userId,
             platformRole
         );
-        const result = await client.query(
-            getQuotationVersionsQuery,
-            [quotationId]
-        );
-        return result.rows;
+        return await getVisibleVersions(client, quotationId, platformRole);
     } finally {
         client.release();
     }
 };
 
+// Edits a draft in place. The submitted items replace all existing ones.
 export const patchQuotationVersionService = async (
     quotationId,
     versionId,
@@ -400,18 +570,16 @@ export const patchQuotationVersionService = async (
             throw notFound('Quotation not found.');
         }
         const quotation = context.rows[0];
-        const membership = await client.query(
-            `SELECT 1
-             FROM organization_members
-             WHERE organization_id = $1
-               AND user_id = $2
-               AND status = 'active'
-             LIMIT 1`,
-            [quotation.supplier_organization_id, userId]
+        await requirePrivateRfqInvitationEligibility(
+            client,
+            quotation,
+            quotation.supplier_organization_id,
+            userId
         );
-        if (membership.rows.length === 0) {
-            throw notFound('Quotation not found.');
-        }
+        quotation.rfq_status = await requireSubmissionDeadlineOpen(
+            client,
+            quotation.rfq_id
+        );
         if (quotation.rfq_status !== 'published') {
             throw conflict(
                 'Draft item offers can only be edited while the RFQ is published.',
@@ -453,8 +621,10 @@ export const patchQuotationVersionService = async (
             [
                 versionId,
                 quotationId,
-                data.notes ?? version.rows[0].notes,
-                data.valid_until ?? version.rows[0].valid_until
+                data.notes !== undefined ? data.notes : version.rows[0].notes,
+                data.valid_until !== undefined
+                    ? data.valid_until
+                    : version.rows[0].valid_until
             ]
         );
         await client.query(
@@ -501,6 +671,9 @@ export const patchQuotationVersionService = async (
     }
 };
 
+// Starts a new draft version after submission. Submitted versions are never
+// edited, so the buyer always has a record of what was offered. Anything the
+// supplier leaves out is copied from the latest version.
 export const createQuotationRevisionService = async (
     quotationId,
     userId,
@@ -518,18 +691,16 @@ export const createQuotationRevisionService = async (
         }
         const quotation = context.rows[0];
 
-        const membership = await client.query(
-            `SELECT 1
-             FROM organization_members
-             WHERE organization_id = $1
-               AND user_id = $2
-               AND status = 'active'
-             LIMIT 1`,
-            [quotation.supplier_organization_id, userId]
+        await requirePrivateRfqInvitationEligibility(
+            client,
+            quotation,
+            quotation.supplier_organization_id,
+            userId
         );
-        if (membership.rows.length === 0) {
-            throw notFound('Quotation not found.');
-        }
+        quotation.rfq_status = await requireSubmissionDeadlineOpen(
+            client,
+            quotation.rfq_id
+        );
         if (quotation.rfq_status !== 'published') {
             throw conflict(
                 'Revisions can only be created while the RFQ is published.',
@@ -633,8 +804,10 @@ export const createQuotationRevisionService = async (
              RETURNING *`,
             [
                 quotationId,
-                data.notes ?? latest.rows[0].notes,
-                data.valid_until ?? latest.rows[0].valid_until,
+                data.notes !== undefined ? data.notes : latest.rows[0].notes,
+                data.valid_until !== undefined
+                    ? data.valid_until
+                    : latest.rows[0].valid_until,
                 userId
             ]
         );
@@ -670,14 +843,6 @@ export const createQuotationRevisionService = async (
             })
         });
 
-        await notifyOrganizationUsers(
-            client,
-            quotation.buyer_organization_id,
-            'quotation.revised',
-            'A supplier revised a quotation.',
-            { rfqId: String(quotation.rfq_id), quotationId: String(quotationId) }
-        );
-
         await client.query('COMMIT');
         return { ...version.rows[0], items };
     } catch (error) {
@@ -688,6 +853,7 @@ export const createQuotationRevisionService = async (
     }
 };
 
+// Makes a draft visible to the buyer and notifies them.
 export const submitQuotationVersionService = async (
     quotationId,
     versionId,
@@ -704,18 +870,16 @@ export const submitQuotationVersionService = async (
             throw notFound('Quotation not found.');
         }
         const quotation = context.rows[0];
-        const membership = await client.query(
-            `SELECT 1
-             FROM organization_members
-             WHERE organization_id = $1
-               AND user_id = $2
-               AND status = 'active'
-             LIMIT 1`,
-            [quotation.supplier_organization_id, userId]
+        await requirePrivateRfqInvitationEligibility(
+            client,
+            quotation,
+            quotation.supplier_organization_id,
+            userId
         );
-        if (membership.rows.length === 0) {
-            throw notFound('Quotation not found.');
-        }
+        quotation.rfq_status = await requireSubmissionDeadlineOpen(
+            client,
+            quotation.rfq_id
+        );
 
         if (quotation.rfq_status !== 'published') {
             throw conflict(
@@ -805,6 +969,8 @@ export const submitQuotationVersionService = async (
     }
 };
 
+// Withdraws one version only. Earlier submitted versions stay open, so the buyer
+// can still accept them.
 export const withdrawQuotationVersionService = async (
     quotationId,
     versionId,
@@ -821,18 +987,12 @@ export const withdrawQuotationVersionService = async (
             throw notFound('Quotation not found.');
         }
         const quotation = context.rows[0];
-        const membership = await client.query(
-            `SELECT 1
-             FROM organization_members
-             WHERE organization_id = $1
-               AND user_id = $2
-               AND status = 'active'
-             LIMIT 1`,
-            [quotation.supplier_organization_id, userId]
+        await requirePrivateRfqInvitationEligibility(
+            client,
+            quotation,
+            quotation.supplier_organization_id,
+            userId
         );
-        if (membership.rows.length === 0) {
-            throw notFound('Quotation not found.');
-        }
 
         if (quotation.rfq_status !== 'published') {
             throw conflict(
@@ -924,6 +1084,7 @@ export const withdrawQuotationVersionService = async (
     }
 };
 
+// One row per supplier with its latest version that is not a draft.
 export const listRfqQuotationsService = async (
     rfqId,
     userId
@@ -941,6 +1102,7 @@ export const listRfqQuotationsService = async (
     }
 };
 
+// One row per submitted version, cheapest first.
 export const compareRfqQuotationsService = async (
     rfqId,
     userId
@@ -980,6 +1142,8 @@ const getSubmittedVersion = async (client, quotationId, versionId) => {
     return result.rows[0];
 };
 
+// Records the decision, awards the RFQ and notifies the supplier in a single
+// transaction. The RFQ lock and a unique index allow only one active award.
 export const acceptQuotationVersionService = async (
     rfqId,
     quotationId,
@@ -1106,6 +1270,7 @@ export const acceptQuotationVersionService = async (
     }
 };
 
+// Rejects one version. The RFQ stays open for other quotations.
 export const rejectQuotationVersionService = async (
     rfqId,
     quotationId,

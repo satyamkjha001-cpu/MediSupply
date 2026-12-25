@@ -3,7 +3,7 @@ import AppError from '../utils/app-error.js';
 import { HTTP_STATUS } from '../utils/constants.js';
 
 import { verifyAccessToken } from '../utils/jwt.js';
-import { getAuthenticatedUserService } from '../modules/auth/auth.service.js';
+import { getAuthenticatedUserService } from '../modules/auth/services/auth.service.js';
 import { ACCESS_COOKIE_NAME } from '../config/cookies.js';
 
 const unauthorized = () => new AppError(
@@ -31,7 +31,10 @@ const authenticateUser = async (req, res, next) => {
         throw unauthorized();
     }
 
-    const user = await getAuthenticatedUserService(payload.userId);
+    const user = await getAuthenticatedUserService(
+        payload.userId,
+        payload.iat
+    );
 
     req.user = user;
     req.auth = {

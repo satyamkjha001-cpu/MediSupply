@@ -1,4 +1,5 @@
 import {
+    isDefined,
     isPlainObject,
     isValidPositiveId,
     isValidPositiveNumber,
@@ -106,6 +107,7 @@ const validateOfferItems = (items, req, next) => {
 
         if (
             item.lead_time_days !== undefined &&
+            item.lead_time_days !== null &&
             (
                 !Number.isInteger(item.lead_time_days) ||
                 item.lead_time_days < 0
@@ -131,6 +133,16 @@ export const validateQuotationId = (req, res, next) => {
 export const validateRfqIdParam = (req, res, next) => {
     if (!isValidPositiveId(req.params.id)) {
         return next(badRequest('Invalid RFQ ID.', 'INVALID_RFQ_ID'));
+    }
+    next();
+};
+
+export const validateSupplierOrganizationQuery = (req, res, next) => {
+    if (!isValidPositiveId(req.query.supplier_organization_id)) {
+        return next(badRequest(
+            'A valid supplier organization ID is required.',
+            'INVALID_SUPPLIER_ORGANIZATION_ID'
+        ));
     }
     next();
 };
@@ -177,7 +189,7 @@ export const validateCreateQuotation = (req, res, next) => {
         ));
     }
     if (
-        req.body.notes !== undefined &&
+        isDefined(req.body.notes) &&
         (!isValidString(req.body.notes) ||
             !isValidLength(req.body.notes, 1, 5000))
     ) {
@@ -187,7 +199,7 @@ export const validateCreateQuotation = (req, res, next) => {
         ));
     }
     if (
-        req.body.valid_until !== undefined &&
+        isDefined(req.body.valid_until) &&
         (
             typeof req.body.valid_until !== 'string' ||
             Number.isNaN(new Date(req.body.valid_until).getTime())
@@ -213,7 +225,7 @@ export const validateRevision = (req, res, next) => {
         ));
     }
     if (
-        req.body.notes !== undefined &&
+        isDefined(req.body.notes) &&
         (!isValidString(req.body.notes) ||
             !isValidLength(req.body.notes, 1, 5000))
     ) {
@@ -223,7 +235,7 @@ export const validateRevision = (req, res, next) => {
         ));
     }
     if (
-        req.body.valid_until !== undefined &&
+        isDefined(req.body.valid_until) &&
         (
             typeof req.body.valid_until !== 'string' ||
             Number.isNaN(new Date(req.body.valid_until).getTime())
@@ -254,7 +266,7 @@ export const validateVersionPatch = (req, res, next) => {
         ));
     }
     if (
-        req.body.notes !== undefined &&
+        isDefined(req.body.notes) &&
         (!isValidString(req.body.notes) ||
             !isValidLength(req.body.notes, 1, 5000))
     ) {
@@ -264,7 +276,7 @@ export const validateVersionPatch = (req, res, next) => {
         ));
     }
     if (
-        req.body.valid_until !== undefined &&
+        isDefined(req.body.valid_until) &&
         (
             typeof req.body.valid_until !== 'string' ||
             Number.isNaN(new Date(req.body.valid_until).getTime())

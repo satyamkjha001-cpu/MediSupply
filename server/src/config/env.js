@@ -11,6 +11,7 @@ dotenv.config({
 });
 
 const PLACEHOLDER_JWT_SECRETS = [
+    'replace_with_a_long_random_secret', // server/.env.example
     'zQxvmJeBK1mA2ODS/veqJKpBToZEzgTrebMNCH4/7/dG81WAYuVyxJeGzDPYiT',
     'eyJhbGciOiJIUzIiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiYWRtaW4iOnRydWUsImlhdCI6MTUxNjIzOTAyMn0.KMUFsIDTnFmyG3nMiGM6H9FNFUROf3wh7SmqJp-QV30',
 ];
@@ -22,6 +23,7 @@ const env = {
     NODE_ENV: process.env.NODE_ENV || 'development',
     DATABASE_URL: process.env.DATABASE_URL,
     FRONTEND_ORIGIN: process.env.FRONTEND_ORIGIN || 'http://localhost:3000',
+    TRUSTED_PROXIES: process.env.TRUSTED_PROXIES?.trim() || null,
     DOCUMENT_STORAGE_PATH: process.env.DOCUMENT_STORAGE_PATH?.trim() || null,
 
     // JWT configuration
@@ -30,6 +32,10 @@ const env = {
     JWT_ISSUER: process.env.JWT_ISSUER || 'medisupply-api',
     JWT_AUDIENCE: process.env.JWT_AUDIENCE || 'medisupply-client',
 };
+
+if (typeof env.DATABASE_URL !== 'string' || env.DATABASE_URL.trim() === '') {
+    throw new Error('DATABASE_URL is required.');
+}
 
 // Validate JWT secret
 if (typeof env.JWT_SECRET !== 'string' || env.JWT_SECRET.trim() === '') {
@@ -43,6 +49,16 @@ if (PLACEHOLDER_JWT_SECRETS.includes(env.JWT_SECRET.trim())) {
 if (Buffer.byteLength(env.JWT_SECRET, 'utf8') < MIN_JWT_SECRET_BYTES) {
     throw new Error(`JWT_SECRET must contain at least ${MIN_JWT_SECRET_BYTES} bytes.`);
 }
+
+// Behind an unlisted proxy every visitor would share the proxy's address, and
+// one attacker could use up the sign-in limit for the whole site.
+if (env.NODE_ENV === 'production' && !env.TRUSTED_PROXIES) {
+    throw new Error(
+        'TRUSTED_PROXIES is required in production: list the proxy addresses, or use "none".'
+    );
+}
+
+env.TRUSTED_PROXIES ??= 'loopback';
 
 // Validate token expiration
 if (!/^\d+[smhd]$/.test(env.JWT_EXPIRES_IN)) {

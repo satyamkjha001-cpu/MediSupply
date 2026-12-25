@@ -2,9 +2,6 @@ import app from './app.js';
 import env from './config/env.js';
 import dbPool from './config/database.js';
 
-import cookieParser from 'cookie-parser';
-
-
 const PORT = env.PORT;
 
 let server;
@@ -24,16 +21,17 @@ async function startServer() {
         });
 
         // Handle server-level errors.
-        server.on('error', (error) => {
+        server.on('error', async (error) => {
             console.error('HTTP server error:', error);
-            process.exitCode = 1;
+            await dbPool.end();
+            process.exit(1);
         });
 
     } catch (error) {
         console.error('Application startup failed:', error);
 
         await dbPool.end();
-        process.exitCode = 1;
+        process.exit(1);
     }
 }
 
@@ -55,11 +53,11 @@ async function shutdown(signal) {
         await dbPool.end();
 
         console.log('Application shut down successfully');
-        process.exitCode = 0;
+        process.exit(0);
 
     } catch (error) {
         console.error('Error during shutdown:', error);
-        process.exitCode = 1;
+        process.exit(1);
     }
 }
 

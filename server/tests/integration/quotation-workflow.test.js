@@ -52,6 +52,107 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
     const rfqIds = [];
     const quotationIds = [];
     const { server, baseUrl } = await startServer();
+    t.after(async () => {
+        await closeServer(server).catch(() => {});
+        let cleanup;
+        try {
+            cleanup = await dbPool.connect();
+            await cleanup.query('BEGIN');
+
+            const rfqCleanupIds = rfqIds.filter((id) => id !== undefined);
+            const organizationCleanupIds = Object.values(organizations)
+                .filter((id) => id !== undefined);
+            const userCleanupIds = Object.values(users)
+                .map((user) => user?.id)
+                .filter((id) => id !== undefined);
+
+            await cleanup.query(
+                `DELETE FROM notifications
+                 WHERE recipient_user_id = ANY($1::bigint[])`,
+                [userCleanupIds.length > 0 ? userCleanupIds : [-1]]
+            );
+            await cleanup.query(
+                `DELETE FROM quotation_decisions
+                 WHERE rfq_id = ANY($1::bigint[])`,
+                [rfqCleanupIds.length > 0 ? rfqCleanupIds : [-1]]
+            );
+            await cleanup.query(
+                `DELETE FROM rfq_awards
+                 WHERE rfq_id = ANY($1::bigint[])`,
+                [rfqCleanupIds.length > 0 ? rfqCleanupIds : [-1]]
+            );
+            await cleanup.query(
+                `DELETE FROM quotation_items
+                 WHERE quotation_version_id IN (
+                    SELECT qv.id
+                    FROM quotation_versions qv
+                    JOIN quotations q ON q.id = qv.quotation_id
+                    WHERE q.rfq_id = ANY($1::bigint[])
+                 )`,
+                [rfqCleanupIds.length > 0 ? rfqCleanupIds : [-1]]
+            );
+            await cleanup.query(
+                `DELETE FROM quotation_versions
+                 WHERE quotation_id IN (
+                    SELECT id FROM quotations
+                    WHERE rfq_id = ANY($1::bigint[])
+                 )`,
+                [rfqCleanupIds.length > 0 ? rfqCleanupIds : [-1]]
+            );
+            await cleanup.query(
+                `DELETE FROM quotations
+                 WHERE rfq_id = ANY($1::bigint[])`,
+                [rfqCleanupIds.length > 0 ? rfqCleanupIds : [-1]]
+            );
+            await cleanup.query(
+                `DELETE FROM audit_logs
+                 WHERE organization_id = ANY($1::bigint[])`,
+                [organizationCleanupIds.length > 0 ? organizationCleanupIds : [-1]]
+            );
+            await cleanup.query(
+                `DELETE FROM rfq_invitations
+                 WHERE rfq_id = ANY($1::bigint[])`,
+                [rfqCleanupIds.length > 0 ? rfqCleanupIds : [-1]]
+            );
+            await cleanup.query(
+                `DELETE FROM rfq_items
+                 WHERE rfq_id = ANY($1::bigint[])`,
+                [rfqCleanupIds.length > 0 ? rfqCleanupIds : [-1]]
+            );
+            await cleanup.query(
+                `DELETE FROM rfqs
+                 WHERE id = ANY($1::bigint[])`,
+                [rfqCleanupIds.length > 0 ? rfqCleanupIds : [-1]]
+            );
+            for (const organizationId of organizationCleanupIds) {
+                await cleanup.query(
+                    'DELETE FROM organization_verifications WHERE organization_id = $1',
+                    [organizationId]
+                );
+                await cleanup.query(
+                    'DELETE FROM organization_members WHERE organization_id = $1',
+                    [organizationId]
+                );
+                await cleanup.query(
+                    'DELETE FROM organizations WHERE id = $1',
+                    [organizationId]
+                );
+            }
+            await cleanup.query(
+                'DELETE FROM users WHERE email LIKE $1',
+                [`%-${suffix}@example.test`]
+            );
+            await cleanup.query('COMMIT');
+        } catch (error) {
+            if (cleanup) {
+                await cleanup.query('ROLLBACK').catch(() => {});
+            }
+            throw error;
+        } finally {
+            cleanup?.release();
+            await dbPool.end();
+        }
+    });
 
     try {
         const client = await dbPool.connect();
@@ -172,97 +273,67 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
             client.release();
         }
 
-        t.after(async () => {
-            await closeServer(server);
-            const cleanup = await dbPool.connect();
+        await t.test('organization cannot quote on its own RFQ', async () => {
+            // A verified buyer-and-supplier organization with a supplier user.
+            await dbPool.query(
+                `INSERT INTO organization_members
+                    (organization_id, user_id, membership_role, status)
+                 VALUES ($1, $2, 'member', 'active')`,
+                [organizations.buyerA, users.supplierB.id]
+            );
+            await dbPool.query(
+                `INSERT INTO organization_verifications
+                    (organization_id, role_type, status)
+                 VALUES ($1, 'supplier', 'approved')`,
+                [organizations.buyerA]
+            );
             try {
-                await cleanup.query('BEGIN');
-                await cleanup.query(
-                    `DELETE FROM notifications
-                     WHERE recipient_user_id = ANY($1::bigint[])`,
-                    [Object.values(users).map((user) => user.id)]
+                const response = await makeRequest(
+                    baseUrl,
+                    `/api/rfqs/${publicRfqId}/quotations`,
+                    {
+                        user: users.supplierB,
+                        method: 'POST',
+                        body: {
+                            supplier_organization_id: organizations.buyerA,
+                            items: [
+                                {
+                                    rfq_item_id: publicItemIds[0],
+                                    offered_quantity: 100,
+                                    unit_price: 12.5,
+                                    currency: 'INR'
+                                }
+                            ]
+                        }
+                    }
                 );
-                await cleanup.query(
-                    `DELETE FROM quotation_decisions
-                     WHERE rfq_id = ANY($1::bigint[])`,
-                    [rfqIds.length > 0 ? rfqIds : [-1]]
+                assert.equal(response.status, 403);
+                assert.match(
+                    (await response.json()).message,
+                    /cannot quote on its own RFQ/
                 );
-                await cleanup.query(
-                    `DELETE FROM rfq_awards
-                     WHERE rfq_id = ANY($1::bigint[])`,
-                    [rfqIds.length > 0 ? rfqIds : [-1]]
-                );
-                await cleanup.query(
-                    `DELETE FROM quotation_items
-                     WHERE quotation_version_id IN (
-                        SELECT qv.id
-                        FROM quotation_versions qv
-                        JOIN quotations q ON q.id = qv.quotation_id
-                        WHERE q.rfq_id = ANY($1::bigint[])
-                     )`,
-                    [rfqIds.length > 0 ? rfqIds : [-1]]
-                );
-                await cleanup.query(
-                    `DELETE FROM quotation_versions
-                     WHERE quotation_id IN (
-                        SELECT id FROM quotations
-                        WHERE rfq_id = ANY($1::bigint[])
-                     )`,
-                    [rfqIds.length > 0 ? rfqIds : [-1]]
-                );
-                await cleanup.query(
-                    `DELETE FROM quotations
-                     WHERE rfq_id = ANY($1::bigint[])`,
-                    [rfqIds.length > 0 ? rfqIds : [-1]]
-                );
-                await cleanup.query(
-                    `DELETE FROM audit_logs
-                     WHERE organization_id = ANY($1::bigint[])`,
-                    [Object.values(organizations)]
-                );
-                await cleanup.query(
-                    `DELETE FROM rfq_invitations
-                     WHERE rfq_id = ANY($1::bigint[])`,
-                    [rfqIds.length > 0 ? rfqIds : [-1]]
-                );
-                await cleanup.query(
-                    `DELETE FROM rfq_items
-                     WHERE rfq_id = ANY($1::bigint[])`,
-                    [rfqIds.length > 0 ? rfqIds : [-1]]
-                );
-                await cleanup.query(
-                    `DELETE FROM rfqs
-                     WHERE id = ANY($1::bigint[])`,
-                    [rfqIds.length > 0 ? rfqIds : [-1]]
-                );
-                for (const organizationId of Object.values(organizations)) {
-                    await cleanup.query(
-                        'DELETE FROM organization_verifications WHERE organization_id = $1',
-                        [organizationId]
-                    );
-                    await cleanup.query(
-                        'DELETE FROM organization_members WHERE organization_id = $1',
-                        [organizationId]
-                    );
-                    await cleanup.query(
-                        'DELETE FROM organizations WHERE id = $1',
-                        [organizationId]
-                    );
-                }
-                await cleanup.query(
-                    'DELETE FROM users WHERE email LIKE $1',
-                    [`%-${suffix}@example.test`]
-                );
-                await cleanup.query('COMMIT');
-            } catch (error) {
-                await cleanup.query('ROLLBACK');
-                throw error;
             } finally {
-                cleanup.release();
+                await dbPool.query(
+                    `DELETE FROM organization_members
+                     WHERE organization_id = $1 AND user_id = $2`,
+                    [organizations.buyerA, users.supplierB.id]
+                );
+                await dbPool.query(
+                    `DELETE FROM organization_verifications
+                     WHERE organization_id = $1 AND role_type = 'supplier'`,
+                    [organizations.buyerA]
+                );
             }
         });
 
         await t.test('supplier creates, edits, submits, revises, and withdraws', async () => {
+            const buyerCannotCreate = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${publicRfqId}/quotations`,
+                { user: users.buyerA, method: 'POST' }
+            );
+            assert.equal(buyerCannotCreate.status, 403);
+
             const create = await makeRequest(
                 baseUrl,
                 `/api/rfqs/${publicRfqId}/quotations`,
@@ -279,7 +350,7 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
                                 unit_price: 12.5,
                                 currency: 'INR',
                                 tax_percent: 5,
-                                lead_time_days: 3
+                                lead_time_days: null
                             }
                         ]
                     }
@@ -289,6 +360,79 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
             const quotation = (await create.json()).data;
             quotationIds.push(quotation.id);
             assert.equal(quotation.latest_version.status, 'draft');
+
+            // The buyer must not see an unsubmitted draft anywhere.
+            for (const path of [
+                `/api/quotations/${quotation.id}`,
+                `/api/quotations/${quotation.id}/versions`
+            ]) {
+                const hidden = await makeRequest(baseUrl, path, {
+                    user: users.buyerA
+                });
+                assert.equal(hidden.status, 404);
+            }
+            const listWithDraft = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${publicRfqId}/quotations`,
+                { user: users.buyerA }
+            );
+            assert.equal(listWithDraft.status, 200);
+            assert.deepEqual((await listWithDraft.json()).data, []);
+            const activityWithDraft = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${publicRfqId}/activity`,
+                { user: users.buyerA }
+            );
+            assert.equal(activityWithDraft.status, 200);
+            assert.deepEqual((await activityWithDraft.json()).data, []);
+            const draftNotifications = await dbPool.query(
+                `SELECT id FROM notifications WHERE recipient_user_id = $1`,
+                [users.buyerA.id]
+            );
+            assert.equal(draftNotifications.rows.length, 0);
+
+            const recoveredDraft = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${publicRfqId}/quotations/mine?supplier_organization_id=${organizations.supplierA}`,
+                { user: users.supplierA }
+            );
+            assert.equal(recoveredDraft.status, 200);
+            const recoveredDraftBody = (await recoveredDraft.json()).data;
+            assert.equal(recoveredDraftBody.id, quotation.id);
+            assert.equal(recoveredDraftBody.versions[0].status, 'draft');
+            assert.equal(
+                Number(recoveredDraftBody.versions[0].items[0].unit_price),
+                12.5
+            );
+
+            const noExistingQuotation = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${publicRfqId}/quotations/mine?supplier_organization_id=${organizations.supplierB}`,
+                { user: users.supplierB }
+            );
+            assert.equal(noExistingQuotation.status, 200);
+            assert.equal((await noExistingQuotation.json()).data, null);
+
+            const otherSupplierOrganization = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${publicRfqId}/quotations/mine?supplier_organization_id=${organizations.supplierA}`,
+                { user: users.supplierB }
+            );
+            assert.equal(otherSupplierOrganization.status, 404);
+
+            const buyerCannotRecoverSupplierQuotation = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${publicRfqId}/quotations/mine?supplier_organization_id=${organizations.supplierA}`,
+                { user: users.buyerA }
+            );
+            assert.equal(buyerCannotRecoverSupplierQuotation.status, 403);
+
+            const supplierCannotList = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${publicRfqId}/quotations`,
+                { user: users.supplierA }
+            );
+            assert.equal(supplierCannotList.status, 403);
 
             const duplicate = await makeRequest(
                 baseUrl,
@@ -334,12 +478,116 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
             );
             assert.equal(patch.status, 200);
 
+            const buyerCannotEdit = await makeRequest(
+                baseUrl,
+                `/api/quotations/${quotation.id}/versions/${quotation.latest_version.id}`,
+                { user: users.buyerA, method: 'PATCH' }
+            );
+            assert.equal(buyerCannotEdit.status, 403);
+
+            await dbPool.query(
+                `UPDATE organization_verifications
+                 SET status = 'pending'
+                 WHERE organization_id = $1
+                   AND role_type = 'supplier'`,
+                [organizations.supplierA]
+            );
+            try {
+                const unverifiedSubmit = await makeRequest(
+                    baseUrl,
+                    `/api/quotations/${quotation.id}/versions/${quotation.latest_version.id}/submit`,
+                    { user: users.supplierA, method: 'POST' }
+                );
+                assert.equal(unverifiedSubmit.status, 403);
+
+                const unverifiedMine = await makeRequest(
+                    baseUrl,
+                    `/api/rfqs/${publicRfqId}/quotations/mine?supplier_organization_id=${organizations.supplierA}`,
+                    { user: users.supplierA }
+                );
+                assert.equal(unverifiedMine.status, 403);
+
+                const unverifiedDetail = await makeRequest(
+                    baseUrl,
+                    `/api/quotations/${quotation.id}`,
+                    { user: users.supplierA }
+                );
+                assert.equal(unverifiedDetail.status, 403);
+            } finally {
+                await dbPool.query(
+                    `UPDATE organization_verifications
+                     SET status = 'approved'
+                     WHERE organization_id = $1
+                       AND role_type = 'supplier'`,
+                    [organizations.supplierA]
+                );
+            }
+
+            await dbPool.query(
+                `UPDATE rfqs
+                 SET submission_deadline = CURRENT_TIMESTAMP + interval '500 milliseconds'
+                 WHERE id = $1`,
+                [publicRfqId]
+            );
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+
+            const concurrentDeadlineResponses = await Promise.all([
+                makeRequest(
+                    baseUrl,
+                    `/api/quotations/${quotation.id}/versions/${quotation.latest_version.id}/submit`,
+                    { user: users.supplierA, method: 'POST' }
+                ),
+                makeRequest(
+                    baseUrl,
+                    `/api/quotations/${quotation.id}/versions/${quotation.latest_version.id}/submit`,
+                    { user: users.supplierA, method: 'POST' }
+                )
+            ]);
+            assert.ok(concurrentDeadlineResponses.every((response) => response.status === 409));
+
+            const revisionAfterDeadline = await makeRequest(
+                baseUrl,
+                `/api/quotations/${quotation.id}/versions`,
+                {
+                    user: users.supplierA,
+                    method: 'POST',
+                    body: {
+                        items: [
+                            {
+                                rfq_item_id: publicItemIds[0],
+                                offered_quantity: 100,
+                                unit_price: 12,
+                                currency: 'INR'
+                            }
+                        ]
+                    }
+                }
+            );
+            assert.equal(revisionAfterDeadline.status, 409);
+
+            await dbPool.query(
+                `UPDATE rfqs
+                 SET submission_deadline = '2030-01-01T00:00:00Z'
+                 WHERE id = $1`,
+                [publicRfqId]
+            );
+
             const submit = await makeRequest(
                 baseUrl,
                 `/api/quotations/${quotation.id}/versions/${quotation.latest_version.id}/submit`,
                 { user: users.supplierA, method: 'POST' }
             );
             assert.equal(submit.status, 200);
+
+            const recoveredSubmitted = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${publicRfqId}/quotations/mine?supplier_organization_id=${organizations.supplierA}`,
+                { user: users.supplierA }
+            );
+            assert.equal(
+                (await recoveredSubmitted.json()).data.versions[0].status,
+                'submitted'
+            );
 
             const revision = await makeRequest(
                 baseUrl,
@@ -366,6 +614,57 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
             const revisionBody = (await revision.json()).data;
             assert.equal(revisionBody.version_number, 2);
 
+            // The buyer sees the submitted version, not the new draft revision.
+            const buyerVersions = await makeRequest(
+                baseUrl,
+                `/api/quotations/${quotation.id}/versions`,
+                { user: users.buyerA }
+            );
+            assert.equal(buyerVersions.status, 200);
+            assert.deepEqual(
+                (await buyerVersions.json()).data.map((entry) => entry.version_number),
+                [1]
+            );
+            const buyerListed = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${publicRfqId}/quotations`,
+                { user: users.buyerA }
+            );
+            assert.equal(
+                (await buyerListed.json()).data[0].latest_version.version_number,
+                1
+            );
+
+            const revisionItem = {
+                rfq_item_id: publicItemIds[0],
+                offered_quantity: 105,
+                unit_price: 10,
+                currency: 'INR'
+            };
+            const outOfRange = await makeRequest(
+                baseUrl,
+                `/api/quotations/${quotation.id}/versions/${revisionBody.id}`,
+                {
+                    user: users.supplierA,
+                    method: 'PATCH',
+                    body: { items: [{ ...revisionItem, tax_percent: 1000 }] }
+                }
+            );
+            assert.equal(outOfRange.status, 400);
+            assert.equal((await outOfRange.json()).errorCode, 'VALUE_OUT_OF_RANGE');
+
+            const clearNotes = await makeRequest(
+                baseUrl,
+                `/api/quotations/${quotation.id}/versions/${revisionBody.id}`,
+                {
+                    user: users.supplierA,
+                    method: 'PATCH',
+                    body: { notes: null, items: [revisionItem] }
+                }
+            );
+            assert.equal(clearNotes.status, 200);
+            assert.equal((await clearNotes.json()).data.notes, null);
+
             const submitRevision = await makeRequest(
                 baseUrl,
                 `/api/quotations/${quotation.id}/versions/${revisionBody.id}/submit`,
@@ -390,6 +689,16 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
             assert.equal(versionBody.data.length, 2);
             assert.equal(versionBody.data[0].status, 'submitted');
             assert.equal(versionBody.data[1].status, 'withdrawn');
+
+            const recoveredWithdrawn = await makeRequest(
+                baseUrl,
+                `/api/rfqs/${publicRfqId}/quotations/mine?supplier_organization_id=${organizations.supplierA}`,
+                { user: users.supplierA }
+            );
+            const recoveredWithdrawnBody = (await recoveredWithdrawn.json()).data;
+            assert.equal(recoveredWithdrawn.status, 200);
+            assert.equal(recoveredWithdrawnBody.versions.length, 2);
+            assert.equal(recoveredWithdrawnBody.versions[1].status, 'withdrawn');
 
             const supplierBOther = await makeRequest(
                 baseUrl,
@@ -450,6 +759,30 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
                 { user: users.supplierA, method: 'POST' }
             );
             assert.equal(privateSubmit.status, 200);
+
+            await dbPool.query(
+                `UPDATE rfq_invitations
+                 SET status = 'declined'
+                 WHERE rfq_id = $1
+                   AND supplier_organization_id = $2`,
+                [privateRfqId, organizations.supplierA]
+            );
+            try {
+                const declinedInvitationWithdraw = await makeRequest(
+                    baseUrl,
+                    `/api/quotations/${privateQuotation.id}/versions/${privateVersionId}/withdraw`,
+                    { user: users.supplierA, method: 'POST' }
+                );
+                assert.equal(declinedInvitationWithdraw.status, 404);
+            } finally {
+                await dbPool.query(
+                    `UPDATE rfq_invitations
+                     SET status = 'pending'
+                     WHERE rfq_id = $1
+                       AND supplier_organization_id = $2`,
+                    [privateRfqId, organizations.supplierA]
+                );
+            }
 
             const buyerList = await makeRequest(
                 baseUrl,
@@ -529,30 +862,33 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
             );
             assert.equal(submit.status, 200);
 
-            const accept = await makeRequest(
-                baseUrl,
-                `/api/rfqs/${publicRfqId}/quotations/${quotation.id}/accept`,
-                {
-                    user: users.buyerA,
-                    method: 'POST',
-                    body: {
-                        quotation_version_id: quotation.latest_version.id,
-                        reason: 'Best commercial offer'
+            const concurrentAcceptResponses = await Promise.all([
+                makeRequest(
+                    baseUrl,
+                    `/api/rfqs/${publicRfqId}/quotations/${quotation.id}/accept`,
+                    {
+                        user: users.buyerA,
+                        method: 'POST',
+                        body: {
+                            quotation_version_id: quotation.latest_version.id,
+                            reason: 'Best commercial offer'
+                        }
                     }
-                }
+                ),
+                makeRequest(
+                    baseUrl,
+                    `/api/rfqs/${publicRfqId}/quotations/${quotation.id}/accept`,
+                    {
+                        user: users.buyerA,
+                        method: 'POST',
+                        body: { quotation_version_id: quotation.latest_version.id }
+                    }
+                )
+            ]);
+            assert.deepEqual(
+                concurrentAcceptResponses.map((response) => response.status).sort(),
+                [200, 409]
             );
-            assert.equal(accept.status, 200);
-
-            const acceptAgain = await makeRequest(
-                baseUrl,
-                `/api/rfqs/${publicRfqId}/quotations/${quotation.id}/accept`,
-                {
-                    user: users.buyerA,
-                    method: 'POST',
-                    body: { quotation_version_id: quotation.latest_version.id }
-                }
-            );
-            assert.equal(acceptAgain.status, 409);
 
             const unrelatedAccept = await makeRequest(
                 baseUrl,

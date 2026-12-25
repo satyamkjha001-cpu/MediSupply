@@ -8,6 +8,7 @@ import {
     validateQuotationIdParam,
     validateRevision,
     validateRfqIdParam,
+    validateSupplierOrganizationQuery,
     validateVersionId,
     validateVersionPatch
 } from '../validators/quotation.validator.js';
@@ -15,6 +16,7 @@ import {
     acceptQuotationVersion,
     compareRfqQuotations,
     createQuotation,
+    getMyQuotationForRfq,
     createQuotationRevision,
     getQuotation,
     getQuotationVersions,
@@ -35,6 +37,15 @@ quotationRouter.post(
     validateRfqIdParam,
     validateCreateQuotation,
     createQuotation
+);
+
+quotationRouter.get(
+    '/rfqs/:id/quotations/mine',
+    authenticateUser,
+    requirePlatformRole('supplier'),
+    validateRfqIdParam,
+    validateSupplierOrganizationQuery,
+    getMyQuotationForRfq
 );
 
 quotationRouter.get(

@@ -8,6 +8,11 @@ const ARGON2_OPTIONS = {
     parallelism: 1
 };
 
+// Valid Argon2id hash used only to keep unknown-account login cost comparable
+// to a valid-account password verification.
+const UNKNOWN_ACCOUNT_DUMMY_HASH =
+    '$argon2id$v=19$m=19456,t=2,p=1$26ytyAzt0yp/gA/8EPMAeQ$nuXnpe0QdjzbCP84xb6QZwiVUgcKIfbAuWEGqK2myrA';
+
 export const hashPassword = async (password) => {
     if (typeof password !== 'string' || password.length === 0) {
         throw new TypeError('Password must be a non-empty string.');
@@ -29,4 +34,12 @@ export const verifyPassword = async (password, passwordHash) => {
     }
 
     return await argon2.verify(passwordHash, password);
+};
+
+export const verifyPasswordForUnknownAccount = async (password) => {
+    if (typeof password !== 'string' || password.length === 0) {
+        throw new TypeError('Password must be a non-empty string.');
+    }
+
+    await argon2.verify(UNKNOWN_ACCOUNT_DUMMY_HASH, password);
 };

@@ -6,6 +6,7 @@ import {
     createQuotationService,
     getQuotationService,
     getQuotationVersionsService,
+    getSupplierQuotationForRfqService,
     getRfqQuotationDecisionsService,
     listRfqQuotationsService,
     patchQuotationVersionService,
@@ -39,6 +40,21 @@ export const getQuotation = async (req, res, next) => {
         );
         return res.status(200).json(
             new ApiResponse(200, 'Quotation retrieved successfully.', quotation)
+        );
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const getMyQuotationForRfq = async (req, res, next) => {
+    try {
+        const quotation = await getSupplierQuotationForRfqService(
+            req.params.id,
+            req.user.id,
+            req.query.supplier_organization_id
+        );
+        return res.status(200).json(
+            new ApiResponse(200, 'Supplier quotation retrieved successfully.', quotation)
         );
     } catch (error) {
         next(error);

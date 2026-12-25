@@ -13,7 +13,15 @@ import errorHandler from './middleware/error.middleware.js';
 import csrfProtection from './middleware/csrf.middleware.js';
 import AppError from './utils/app-error.js';
 
+// Order matters: security headers and CORS, body and cookie parsing, CSRF,
+// logging, routes, then the 404 and error handlers last.
 const app = express();
+
+// Decides whose X-Forwarded-For header is believed when working out req.ip.
+app.set(
+    'trust proxy',
+    env.TRUSTED_PROXIES === 'none' ? false : env.TRUSTED_PROXIES
+);
 
 // Security middleware
 app.use(helmet());

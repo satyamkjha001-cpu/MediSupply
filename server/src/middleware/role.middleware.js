@@ -1,3 +1,8 @@
+// Route guards. There are three separate checks:
+//   platform role    what kind of account this is: buyer, supplier or admin
+//   membership role  owner, admin or member inside one organization
+//   verification     whether an organization is approved as buyer or supplier
+
 import dbPool from '../config/database.js';
 import AppError from '../utils/app-error.js';
 import { HTTP_STATUS } from '../utils/constants.js';
@@ -52,6 +57,7 @@ const validateOrganizationId = (value) => {
     return value;
 };
 
+// Checks the account type. This alone never grants access to an organization.
 export const requirePlatformRole = (...allowedRoles) => {
     if (
         allowedRoles.length === 0 ||
@@ -102,6 +108,9 @@ const getOrganizationId = (req, {
     return validateOrganizationId(value);
 };
 
+// Options: paramName, source and field say where the organization ID is in the
+// request; allowedRoles limits the membership role; allowAdmin lets platform
+// admins through; conceal: false answers 403 instead of 404.
 const checkOrganizationMembership = async (req, options = {}) => {
     if (!req.user) {
         throw new AppError(
@@ -187,6 +196,9 @@ export const requireOrganizationRole = (...allowedRoles) => {
     });
 };
 
+// Requires an approved buyer or supplier organization. It does not require
+// membership: buyers use it to read supplier profiles.
+// allowPendingForMembers lets members see their own while it awaits review.
 export const requireVerifiedOrganization = (
     roleType,
     { paramName = 'id', allowPendingForMembers = false } = {}
