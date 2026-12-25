@@ -15,6 +15,7 @@ import type { Product } from "@/types/product";
 
 export interface ProductTableProps {
   products: Product[];
+  canManage: boolean;
   onView: (product: Product) => void;
   onEdit: (product: Product) => void;
   onDelete: (product: Product) => void;
@@ -33,6 +34,7 @@ function formatCreatedDate(value: string): string {
 
 export function ProductTable({
   products,
+  canManage,
   onView,
   onEdit,
   onDelete,
@@ -88,27 +90,31 @@ export function ProductTable({
                 >
                   <Eye aria-hidden="true" className="h-4 w-4" />
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onEdit(product)}
-                  aria-label={`Edit ${product.name}`}
-                  title="Edit product"
-                >
-                  <Pencil aria-hidden="true" className="h-4 w-4" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onDelete(product)}
-                  aria-label={`Delete ${product.name}`}
-                  title="Delete product"
-                  className="text-red-700 hover:bg-red-50 hover:text-red-800"
-                >
-                  <Trash2 aria-hidden="true" className="h-4 w-4" />
-                </Button>
+                {canManage && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onEdit(product)}
+                      aria-label={`Edit ${product.name}`}
+                      title="Edit product"
+                    >
+                      <Pencil aria-hidden="true" className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onDelete(product)}
+                      aria-label={`Delete ${product.name}`}
+                      title="Delete product"
+                      className="text-red-700 hover:bg-red-50 hover:text-red-800"
+                    >
+                      <Trash2 aria-hidden="true" className="h-4 w-4" />
+                    </Button>
+                  </>
+                )}
               </div>
             </TableCell>
           </TableRow>

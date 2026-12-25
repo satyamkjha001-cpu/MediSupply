@@ -26,6 +26,10 @@ export const API_ENDPOINTS = {
     login: "/auth/login",
     logout: "/auth/logout",
     me: "/auth/me",
+    verificationEmail: "/auth/verification-email",
+    verifyEmail: "/auth/verify-email",
+    forgotPassword: "/auth/forgot-password",
+    resetPassword: "/auth/reset-password",
   },
 
   /** Organization management endpoints. */
@@ -105,6 +109,27 @@ export const API_ENDPOINTS = {
     invitationById: (id: ResourceId, invitationId: ResourceId) =>
       `/rfqs/${id}/invitations/${invitationId}`,
     activity: (id: ResourceId) => `/rfqs/${id}/activity`,
+  },
+  quotations: {
+    create: (rfqId: ResourceId) => `/rfqs/${rfqId}/quotations`,
+    mineByRfq: (rfqId: ResourceId, supplierOrganizationId: ResourceId) =>
+      `/rfqs/${rfqId}/quotations/mine?supplier_organization_id=${encodeURIComponent(supplierOrganizationId)}`,
+    byId: (id: ResourceId) => `/quotations/${id}`,
+    versions: (id: ResourceId) => `/quotations/${id}/versions`,
+    versionById: (id: ResourceId, versionId: ResourceId) =>
+      `/quotations/${id}/versions/${versionId}`,
+    submit: (id: ResourceId, versionId: ResourceId) =>
+      `/quotations/${id}/versions/${versionId}/submit`,
+    withdraw: (id: ResourceId, versionId: ResourceId) =>
+      `/quotations/${id}/versions/${versionId}/withdraw`,
+    listByRfq: (rfqId: ResourceId) => `/rfqs/${rfqId}/quotations`,
+    compareByRfq: (rfqId: ResourceId) => `/rfqs/${rfqId}/quotations/compare`,
+    decisionsByRfq: (rfqId: ResourceId) =>
+      `/rfqs/${rfqId}/quotation-decisions`,
+    accept: (rfqId: ResourceId, quotationId: ResourceId) =>
+      `/rfqs/${rfqId}/quotations/${quotationId}/accept`,
+    reject: (rfqId: ResourceId, quotationId: ResourceId) =>
+      `/rfqs/${rfqId}/quotations/${quotationId}/reject`,
   },
   notifications: {
     base: "/notifications",

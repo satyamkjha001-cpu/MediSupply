@@ -2,13 +2,16 @@
 
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { dashboardNavItems } from "@/config/navigation";
+import { dashboardNavItems, navItemsForRole } from "@/config/navigation";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { useAuth } from "@/contexts/auth-context";
 import { LoadingState } from "@/components/common/loading-state";
 import { FormError } from "@/components/forms/form-error";
 import { Button } from "@/components/ui/button";
 
+// Guards every signed-in page. This runs in the browser because the session
+// cookie is not available to Next.js server components. It is a convenience: the
+// API enforces access on its own.
 export default function DashboardLayout({
   children,
 }: {
@@ -16,7 +19,7 @@ export default function DashboardLayout({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { status, refreshSession } = useAuth();
+  const { status, user, refreshSession } = useAuth();
 
   useEffect(() => {
     if (status === "unauthenticated") {
@@ -59,7 +62,10 @@ export default function DashboardLayout({
   }
 
   return (
-    <DashboardShell navItems={dashboardNavItems} title="Procurement Workspace">
+    <DashboardShell
+      navItems={navItemsForRole(dashboardNavItems, user?.platform_role)}
+      title="Procurement Workspace"
+    >
       {children}
     </DashboardShell>
   );

@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { ApiError } from "@/lib/api/api-error";
+import { EmailLinkForm } from "@/features/auth/components/email-link-form";
+import { requestVerificationEmail } from "@/features/auth/services/account.service";
 import { FormField } from "@/components/forms/form-field";
 import { FormError } from "@/components/forms/form-error";
 import { Input } from "@/components/ui/input";
@@ -33,9 +35,14 @@ function LoginForm() {
   }>({});
   const [serverError, setServerError] = useState<string | null>(null);
 
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+
   const redirectTo = searchParams.get("redirect");
+  // Only known in-app areas are accepted, never an external address.
   const safeRedirect =
-    redirectTo?.startsWith("/dashboard") ? redirectTo : "/dashboard";
+    redirectTo && /^\/(dashboard|admin)(\/|\?|$)/.test(redirectTo)
+      ? redirectTo
+      : "/dashboard";
 
   useEffect(() => {
     if (status === "authenticated") {
@@ -46,6 +53,7 @@ function LoginForm() {
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setServerError(null);
+    setUnverifiedEmail(null);
 
     const nextFieldErrors: { email?: string; password?: string } = {};
     const normalizedEmail = email.trim();
@@ -72,6 +80,9 @@ function LoginForm() {
       router.replace(safeRedirect);
     } catch (submissionError) {
       if (submissionError instanceof ApiError) {
+        if (submissionError.errorCode === "EMAIL_NOT_VERIFIED") {
+          setUnverifiedEmail(normalizedEmail);
+        }
         setServerError(
           submissionError.statusCode === 401
             ? "The email or password is incorrect, or the account is unavailable."
@@ -165,7 +176,26 @@ function LoginForm() {
         </Button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-slate-600">
+      {unverifiedEmail && (
+        <div className="mt-4">
+          <EmailLinkForm
+            submitLabel="Resend verification email"
+            onRequest={requestVerificationEmail}
+            knownEmail={unverifiedEmail}
+          />
+        </div>
+      )}
+
+      <p className="mt-6 text-center text-sm">
+        <Link
+          href="/forgot-password"
+          className="font-semibold text-teal-700 hover:text-teal-800"
+        >
+          Forgot your password?
+        </Link>
+      </p>
+
+      <p className="mt-2 text-center text-sm text-slate-600">
         New to MediSupply?{" "}
         <Link
           href="/register"

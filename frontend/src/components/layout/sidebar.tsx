@@ -63,6 +63,18 @@ export function Sidebar({ items, mobileOpen = false, onClose }: SidebarProps) {
     []
   );
 
+  // Only the most specific matching item is highlighted.
+  const activeHref = items
+    .map((item) => item.href)
+    .filter(
+      (href) =>
+        pathname === href ||
+        (href !== "/dashboard" &&
+          href !== "/admin" &&
+          pathname.startsWith(`${href}/`))
+    )
+    .sort((a, b) => b.length - a.length)[0];
+
   const navContent = (navigationId: string) => (
     <div className="flex h-full flex-col bg-[#102a43] text-slate-200">
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/10 px-5">
@@ -86,12 +98,7 @@ export function Sidebar({ items, mobileOpen = false, onClose }: SidebarProps) {
             </h2>
             <ul className="space-y-1">
               {group.items.map((item) => {
-                const isActive =
-                  pathname === item.href ||
-                  (item.href !== "/dashboard" &&
-                    item.href !== "/admin" &&
-                    pathname.startsWith(`${item.href}/`)) ||
-                  (item.href === "/admin" && pathname.startsWith("/admin/"));
+                const isActive = item.href === activeHref;
 
                 return (
                   <li key={item.href}>

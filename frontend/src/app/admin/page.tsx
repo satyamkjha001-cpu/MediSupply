@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
 
 import {
@@ -10,12 +13,13 @@ import {
   Truck,
 } from "lucide-react";
 
-import { getAdminDashboardData } from "@/features/admin/services/admin-dashboard.service";
+import { LoadingState } from "@/components/common/loading-state";
+import {
+  getAdminDashboardData,
+  type AdminDashboardData,
+} from "@/features/admin/services/admin-dashboard.service";
 
-import type { Supplier } from "@/types/supplier";
-
-// Allow this route to wait for runtime data.
-export const instant = false;
+import type { PendingVerification } from "@/types/organization";
 
 
 function formatDate(date: string | null | undefined): string {
@@ -64,43 +68,58 @@ function MetricCard({
   );
 }
 
-function VerificationRow({ supplier }: { supplier: Supplier }) {
+function VerificationRow({
+  application,
+}: {
+  application: PendingVerification;
+}) {
   return (
     <div className="flex flex-col gap-3 border-b border-gray-100 py-4 last:border-0 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <p className="truncate font-medium text-gray-900">
-          {supplier.name}
+          {application.organization_name}
         </p>
 
         <p className="mt-1 truncate text-sm text-gray-500">
-          {supplier.email}
+          {application.organization_email}
         </p>
 
         <p className="mt-1 text-xs text-gray-400">
-          Submitted: {formatDate(supplier.submitted_at)}
+          <span className="capitalize">{application.role_type}</span> ·
+          Submitted: {formatDate(application.submitted_at)}
         </p>
       </div>
 
       <div className="flex items-center gap-3">
         <span className="inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-medium capitalize text-amber-700">
-          {supplier.verification_status}
+          {application.status}
         </span>
       </div>
     </div>
   );
 }
 
-export default async function AdminDashboardPage() {
-  const dashboard = await getAdminDashboardData();
+export default function AdminDashboardPage() {
+  // Loaded in the browser: the session cookie is not available to server code.
+  const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null);
 
-  const suppliers = dashboard.suppliers;
+  useEffect(() => {
+    let active = true;
+    void getAdminDashboardData().then((data) => {
+      if (active) setDashboard(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const pendingSuppliers =
-    suppliers?.filter(
-      (supplier) => supplier.verification_status === "pending",
-    ) ?? [];
+  if (!dashboard) {
+    return <LoadingState label="Loading platform overview..." />;
+  }
 
-  const sortedPendingSuppliers = [...pendingSuppliers].sort(
+  const pending = dashboard.pendingVerifications;
+
+  const sortedPending = [...(pending ?? [])].sort(
     (a, b) => {
       const dateA = a.submitted_at
         ? new Date(a.submitted_at).getTime()
@@ -114,10 +133,10 @@ export default async function AdminDashboardPage() {
     },
   );
 
-  const displayedSuppliers = sortedPendingSuppliers.slice(0, 10);
+  const displayed = sortedPending.slice(0, 10);
 
   return (
-    <main className="space-y-8 p-6 lg:p-8">
+    <div className="space-y-8">
       {/* Page heading */}
       <section>
         <p className="text-sm font-medium text-blue-600">
@@ -130,7 +149,7 @@ export default async function AdminDashboardPage() {
 
         <p className="mt-2 text-sm text-gray-500">
           Monitor organizations, supplier partners, and pending
-          supplier verification requests.
+          verification requests.
         </p>
       </section>
 
@@ -149,15 +168,15 @@ export default async function AdminDashboardPage() {
 
         <MetricCard
           title="Supplier Partners"
-          value={suppliers === null ? "—" : suppliers.length}
-          description="Supplier records returned by the API"
+          value={dashboard.approvedSupplierCount ?? "—"}
+          description="Approved supplier organizations"
           icon={Truck}
         />
 
         <MetricCard
-          title="Pending Supplier Verifications"
-          value={suppliers === null ? "—" : pendingSuppliers.length}
-          description="Supplier applications awaiting review"
+          title="Pending Verifications"
+          value={pending === null ? "—" : pending.length}
+          description="Buyer and supplier applications awaiting review"
           icon={ClipboardCheck}
         />
       </section>
@@ -167,11 +186,11 @@ export default async function AdminDashboardPage() {
         <div className="flex flex-col gap-3 border-b border-gray-100 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="font-semibold text-gray-900">
-              Supplier Verification Queue
+              Verification Queue
             </h2>
 
             <p className="mt-1 text-sm text-gray-500">
-              Supplier applications currently awaiting verification.
+              Buyer and supplier applications currently awaiting verification.
             </p>
           </div>
 
@@ -185,37 +204,36 @@ export default async function AdminDashboardPage() {
         </div>
 
         <div className="p-5">
-          {suppliers === null ? (
+          {pending === null ? (
             <div className="rounded-lg bg-red-50 p-4 text-sm text-red-700">
-              Unable to load supplier verification data. Check the
+              Unable to load verification data. Check the
               backend connection and API response.
             </div>
-          ) : displayedSuppliers.length === 0 ? (
+          ) : displayed.length === 0 ? (
             <div className="py-10 text-center">
               <ShieldCheck className="mx-auto h-9 w-9 text-gray-300" />
 
               <h3 className="mt-3 font-medium text-gray-900">
-                No pending supplier verifications
+                No pending verifications
               </h3>
 
               <p className="mt-1 text-sm text-gray-500">
-                There are currently no supplier applications awaiting
+                There are currently no applications awaiting
                 review.
               </p>
             </div>
           ) : (
             <div>
-              {displayedSuppliers.map((supplier) => (
+              {displayed.map((application) => (
                 <VerificationRow
-                  key={supplier.id}
-                  supplier={supplier}
+                  key={application.verification_id}
+                  application={application}
                 />
               ))}
 
-              {pendingSuppliers.length > 10 && (
+              {pending.length > 10 && (
                 <p className="pt-4 text-center text-sm text-gray-500">
-                  Showing 10 of {pendingSuppliers.length} pending
-                  supplier applications.
+                  Showing 10 of {pending.length} pending applications.
                 </p>
               )}
             </div>
@@ -299,7 +317,9 @@ export default async function AdminDashboardPage() {
       </section>
 
       {/* Data availability */}
-      {(dashboard.organizationCount === null || suppliers === null) && (
+      {(dashboard.organizationCount === null ||
+        dashboard.approvedSupplierCount === null ||
+        pending === null) && (
         <section className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
           <RefreshCw className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
 
@@ -316,6 +336,6 @@ export default async function AdminDashboardPage() {
           </div>
         </section>
       )}
-    </main>
+    </div>
   );
 }

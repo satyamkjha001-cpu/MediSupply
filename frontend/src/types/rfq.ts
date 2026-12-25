@@ -47,8 +47,10 @@ export interface RfqListResponse {
   pagination: RfqPagination;
 }
 
+/** Give exactly one of product_id (catalog product) or product_name. */
 export interface CreateRfqItemPayload {
-  product_name: string;
+  product_id?: ResourceId;
+  product_name?: string;
   required_quantity: number;
   unit?: string;
   specifications?: Record<string, unknown>;

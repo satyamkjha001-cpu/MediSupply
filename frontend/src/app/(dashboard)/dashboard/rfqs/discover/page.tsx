@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -35,11 +35,20 @@ export default function RfqDiscoveryPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const loadSequence = useRef(0);
+
   const loadOrganizations = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const result = await getMyOrganizations();
+      // Discovery is open only to approved supplier organizations.
+      const result = (await getMyOrganizations()).filter((organization) =>
+        organization.verifications.some(
+          (verification) =>
+            verification.role_type === "supplier" &&
+            verification.status === "approved"
+        )
+      );
       setOrganizations(result);
       setOrganizationId((current) => current || result[0]?.id || "");
     } catch (loadError) {
@@ -51,6 +60,8 @@ export default function RfqDiscoveryPage() {
 
   const loadRfqs = useCallback(async () => {
     if (!organizationId) return;
+    // Ignore answers that arrive after a newer search has started.
+    const sequence = ++loadSequence.current;
     setIsLoading(true);
     setError(null);
     try {
@@ -61,12 +72,14 @@ export default function RfqDiscoveryPage() {
         search,
         location
       );
+      if (sequence !== loadSequence.current) return;
       setRfqs(result.rfqs);
       setPagination(result.pagination);
     } catch (loadError) {
+      if (sequence !== loadSequence.current) return;
       setError(loadError instanceof Error ? loadError.message : "Unable to load published RFQs.");
     } finally {
-      setIsLoading(false);
+      if (sequence === loadSequence.current) setIsLoading(false);
     }
   }, [organizationId, page, search, location]);
 
@@ -107,8 +120,8 @@ export default function RfqDiscoveryPage() {
               <option key={organization.id} value={organization.id}>{organization.name || "Unnamed organization"}</option>
             ))}
           </select>
-          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title" />
-          <Input value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Delivery location" />
+          <Input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search title" />
+          <Input value={location} onChange={(event) => { setLocation(event.target.value); setPage(1); }} placeholder="Delivery location" />
         </Card>
       )}
       <Card className="overflow-hidden">
@@ -116,7 +129,11 @@ export default function RfqDiscoveryPage() {
           <LoadingState label="Loading published RFQs..." />
         ) : rfqs.length === 0 ? (
           <div className="p-5">
-            <EmptyState title="No published RFQs" description="No accessible RFQs match these criteria." />
+            {!error && organizations.length === 0 ? (
+              <EmptyState title="Approved supplier organization required" description="RFQs appear here once an administrator approves your supplier organization." />
+            ) : (
+              <EmptyState title="No published RFQs" description="No accessible RFQs match these criteria." />
+            )}
           </div>
         ) : (
           <>

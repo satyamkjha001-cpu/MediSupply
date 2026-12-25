@@ -58,6 +58,10 @@ export default function RfqDetailsPage() {
   const isValidId =
     typeof rawId === "string" && /^[1-9]\d*$/.test(rawId);
 
+  // Suppliers cannot open the buyer RFQ list, so send them to discovery.
+  const isBuyer = user?.platform_role === "buyer";
+  const listHref = isBuyer ? "/dashboard/rfqs" : "/dashboard/rfqs/discover";
+
   const [rfq, setRfq] = useState<Rfq | null>(null);
   const [isLoading, setIsLoading] = useState(isValidId);
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +104,8 @@ export default function RfqDetailsPage() {
   }, [isValidId, loadRfq]);
 
   useEffect(() => {
-    if (!isValidId || !rfq) return;
+    // Activity and invitations are visible to the buyer organization only.
+    if (!isValidId || !rfq || !isBuyer) return;
     void Promise.resolve().then(async () => {
       try {
         const [activityResult, invitationResult] = await Promise.all([
@@ -114,10 +119,7 @@ export default function RfqDetailsPage() {
         setInvitations([]);
       }
 
-      if (
-        user?.platform_role === "buyer" &&
-        rfq.visibility === "private"
-      ) {
+      if (rfq.visibility === "private") {
         try {
           const supplierResult =
             await apiClient.get<ApiCollectionResponse<Supplier>>(
@@ -129,7 +131,7 @@ export default function RfqDetailsPage() {
         }
       }
     });
-  }, [isValidId, rfq, user?.platform_role]);
+  }, [isBuyer, isValidId, rfq]);
 
   if (!isValidId) {
     return (
@@ -140,7 +142,7 @@ export default function RfqDetailsPage() {
           action={
             <Button
               type="button"
-              onClick={() => router.push("/dashboard/rfqs")}
+              onClick={() => router.push(listHref)}
             >
               Back to RFQs
             </Button>
@@ -163,7 +165,7 @@ export default function RfqDetailsPage() {
           action={
             <Button
               type="button"
-              onClick={() => router.push("/dashboard/rfqs")}
+              onClick={() => router.push(listHref)}
             >
               Back to RFQs
             </Button>
@@ -276,7 +278,7 @@ export default function RfqDetailsPage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => router.push("/dashboard/rfqs")}
+              onClick={() => router.push(listHref)}
             >
               <ArrowLeft aria-hidden="true" className="h-4 w-4" />
               Back to RFQs
@@ -309,6 +311,14 @@ export default function RfqDetailsPage() {
                 Close
               </Button>
             )}
+            {user?.platform_role === "supplier" && rfq.status === "published" && (
+              <Link
+                href={`/dashboard/quotations?rfqId=${encodeURIComponent(rfq.id)}`}
+                className="inline-flex h-10 items-center rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Respond with quotation
+              </Link>
+            )}
             {user?.platform_role === "buyer" &&
               ["draft", "published"].includes(rfq.status) && (
                 <Button
@@ -320,13 +330,15 @@ export default function RfqDetailsPage() {
                   Cancel
                 </Button>
               )}
-            <Link
-              href="/dashboard/rfqs/create"
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#0f2942] px-4 text-sm font-medium text-white hover:bg-[#163a5c]"
-            >
-              <Plus aria-hidden="true" className="h-4 w-4" />
-              Create RFQ
-            </Link>
+            {isBuyer && (
+              <Link
+                href="/dashboard/rfqs/create"
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#0f2942] px-4 text-sm font-medium text-white hover:bg-[#163a5c]"
+              >
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                Create RFQ
+              </Link>
+            )}
           </>
         }
       />
@@ -467,6 +479,7 @@ export default function RfqDetailsPage() {
         </Card>
       )}
 
+      {isBuyer && (
       <Card className="p-4 sm:p-6">
         <h2 className="text-base font-semibold text-slate-950">
           RFQ activity
@@ -490,6 +503,7 @@ export default function RfqDetailsPage() {
           </div>
         )}
       </Card>
+      )}
 
       <Card className="overflow-hidden">
         <div className="p-4 sm:p-6">

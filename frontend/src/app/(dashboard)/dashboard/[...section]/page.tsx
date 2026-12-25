@@ -5,25 +5,9 @@ import { SectionPlaceholder } from "@/components/common/section-placeholder";
 
 // Dashboard sections supported by this catch-all route.
 const dashboardSections = {
-  organizations: {
-    title: "Organizations",
-    description: "Manage registered organizations.",
-  },
-  products: {
-    title: "Products",
-    description: "Manage the product catalog.",
-  },
-  suppliers: {
-    title: "Suppliers",
-    description: "Manage supplier records.",
-  },
   buyers: {
     title: "Buyers",
     description: "Manage buyer records.",
-  },
-  quotations: {
-    title: "Quotations",
-    description: "Manage supplier quotations.",
   },
 } as const;
 

@@ -1,16 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 
 import { FormError } from "@/components/forms/form-error";
 import { PageHeader } from "@/components/common/page-header";
 import { StatusBadge } from "@/components/common/status-badge";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { adminNavItems } from "@/config/navigation";
 import { useAuth } from "@/contexts/auth-context";
 import {
   getPendingVerifications,
@@ -24,8 +21,7 @@ import type {
 } from "@/types/organization";
 
 export default function OrganizationVerificationsPage() {
-  const router = useRouter();
-  const { status, user, error: authError } = useAuth();
+  const { status, user } = useAuth();
   const [applications, setApplications] = useState<PendingVerification[]>([]);
   const [selected, setSelected] = useState<PendingVerification | null>(null);
   const [detailsEntry, setDetailsEntry] = useState<{
@@ -37,12 +33,6 @@ export default function OrganizationVerificationsPage() {
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (status === "unauthenticated") {
-      router.replace("/login?redirect=%2Fadmin%2Fverifications");
-    }
-  }, [router, status]);
 
   const loadQueue = useCallback(async () => {
     try {
@@ -176,34 +166,7 @@ export default function OrganizationVerificationsPage() {
     }
   }
 
-  if (status === "loading") {
-    return <p className="p-8 text-sm text-slate-500">Restoring your session...</p>;
-  }
-
-  if (status === "error") {
-    return (
-      <DashboardShell navItems={adminNavItems} title="Organization Verification">
-        <FormError message={authError?.message ?? "Unable to verify your session."} />
-      </DashboardShell>
-    );
-  }
-
-  if (status !== "authenticated") {
-    return <p className="p-8 text-sm text-slate-500">Redirecting to sign in...</p>;
-  }
-
-  if (user?.platform_role !== "admin") {
-    return (
-      <DashboardShell navItems={adminNavItems} title="Organization Verification">
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-800">
-          Administrator access is required to review organization applications.
-        </div>
-      </DashboardShell>
-    );
-  }
-
   return (
-    <DashboardShell navItems={adminNavItems} title="Organization Verification">
       <div className="space-y-7">
         <PageHeader
           eyebrow="Administration"
@@ -359,6 +322,5 @@ export default function OrganizationVerificationsPage() {
           </div>
         )}
       </div>
-    </DashboardShell>
   );
 }

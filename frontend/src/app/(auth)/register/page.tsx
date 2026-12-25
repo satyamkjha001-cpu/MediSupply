@@ -8,6 +8,8 @@ import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/api-error";
 import type { ApiSuccessResponse } from "@/types/api";
 import type { RegisterPayload } from "@/types/auth";
+import { EmailLinkForm } from "@/features/auth/components/email-link-form";
+import { requestVerificationEmail } from "@/features/auth/services/account.service";
 import { FormField } from "@/components/forms/form-field";
 import { FormError } from "@/components/forms/form-error";
 import { Input } from "@/components/ui/input";
@@ -34,7 +36,7 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<RegistrationFields>({});
   const [serverError, setServerError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const updateField = (field: keyof typeof form, value: string) => {
@@ -44,7 +46,6 @@ export default function RegisterPage() {
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setServerError(null);
-    setSuccessMessage(null);
 
     const nextErrors: RegistrationFields = {};
     const email = form.email.trim().toLowerCase();
@@ -104,15 +105,12 @@ export default function RegisterPage() {
 
     setIsSubmitting(true);
     try {
-      const response = await apiClient.post<ApiSuccessResponse<unknown>>(
+      await apiClient.post<ApiSuccessResponse<unknown>>(
         API_ENDPOINTS.auth.register,
         payload
       );
 
-      setSuccessMessage(
-        response.message ??
-          "Account created successfully. You can now sign in."
-      );
+      setRegisteredEmail(email);
       setForm({
         first_name: "",
         last_name: "",
@@ -152,16 +150,24 @@ export default function RegisterPage() {
 
   return (
     <div>
-      {successMessage ? (
+      {registeredEmail ? (
         <div className="text-center">
           <CheckCircle2 className="mx-auto h-12 w-12 text-teal-600" />
           <h1 className="mt-4 text-2xl font-bold text-slate-950">
-            Account created
+            Check your email
           </h1>
-          <p className="mt-2 text-sm text-slate-600">{successMessage}</p>
+          <p className="mb-6 mt-2 text-sm text-slate-600">
+            We sent a link to <strong>{registeredEmail}</strong>. Open it to
+            verify your address, then sign in.
+          </p>
+          <EmailLinkForm
+            submitLabel="Resend verification email"
+            onRequest={requestVerificationEmail}
+            knownEmail={registeredEmail}
+          />
           <Link
             href="/login"
-            className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-lg bg-[#0f2942] px-6 text-base font-medium text-white transition-colors hover:bg-[#163a5c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f2942] focus-visible:ring-offset-2"
+            className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-lg bg-[#0f2942] px-6 text-base font-medium text-white transition-colors hover:bg-[#163a5c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f2942] focus-visible:ring-offset-2"
           >
             Continue to login
           </Link>

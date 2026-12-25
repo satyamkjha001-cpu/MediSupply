@@ -30,6 +30,8 @@ function getErrorMessage(error: unknown): string {
     : "Unable to load the product catalog. Please try again.";
 }
 
+// Catalog state: the current search, its results and create, update and delete.
+// Each change reloads the list, so the table always shows what the server has.
 export function useProducts() {
   const [query, setQuery] = useState<ProductListQuery>({
     searchTerm: "",
@@ -42,6 +44,7 @@ export function useProducts() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Only the newest request may update the page; older responses are ignored.
   const requestId = useRef(0);
   const hasLoaded = useRef(false);
 

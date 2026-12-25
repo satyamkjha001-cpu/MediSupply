@@ -22,26 +22,29 @@ export const dashboardNavItems: NavItem[] = [
     section: "Workspace",
   },
   { label: "Products", href: "/dashboard/products", section: "Workspace" },
-  { label: "Buyers", href: "/dashboard/buyers", section: "Workspace" },
-  { label: "Suppliers", href: "/dashboard/suppliers", section: "Workspace" },
-  { label: "RFQs", href: "/dashboard/rfqs", section: "Workspace" },
+  { label: "Suppliers", href: "/dashboard/suppliers", section: "Workspace", requiredRoles: ["buyer", "admin"] },
+  { label: "RFQs", href: "/dashboard/rfqs", section: "Workspace", requiredRoles: ["buyer"] },
   { label: "RFQ Discovery", href: "/dashboard/rfqs/discover", section: "Workspace", requiredRoles: ["supplier"] },
   { label: "Notifications", href: "/dashboard/notifications", section: "Account" },
-  { label: "Quotations", href: "/dashboard/quotations", section: "Workspace" },
-  { label: "Documents", href: "/dashboard/documents", section: "Workspace" },
-  { label: "NDA", href: "/dashboard/nda", section: "Workspace" },
+  { label: "Quotations", href: "/dashboard/quotations", section: "Workspace", requiredRoles: ["buyer", "supplier"] },
   {
     label: "Administration",
     href: "/admin",
     section: "Platform",
     requiredRoles: ["admin"],
   },
-  {
-    label: "Settings",
-    href: "/dashboard/settings",
-    section: "Account",
-  },
 ];
+
+/** Navigation items the given role may use. Items without roles are for all. */
+export function navItemsForRole(
+  items: NavItem[],
+  role: PlatformRole | undefined
+): NavItem[] {
+  return items.filter(
+    (item) =>
+      !item.requiredRoles || (role && item.requiredRoles.includes(role))
+  );
+}
 
 export const adminNavItems: NavItem[] = [
   { label: "Admin Overview", href: "/admin", section: "Administration" },

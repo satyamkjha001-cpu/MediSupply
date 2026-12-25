@@ -20,6 +20,8 @@ import type {
 } from "@/types/rfq";
 
 interface ItemForm {
+  /** Set when the item refers to a catalog product instead of a typed name. */
+  product_id?: string;
   product_name: string;
   required_quantity: string;
   unit: string;
@@ -74,7 +76,10 @@ export default function EditRfqPage() {
           );
           setItems(
             (result.items ?? []).map((item) => ({
-              product_name: item.product_name ?? "",
+              product_id: item.product_id ?? undefined,
+              product_name:
+                item.product_name ??
+                (item.product_id ? `Catalog product ${item.product_id}` : ""),
               required_quantity: String(item.required_quantity),
               unit: item.unit ?? "",
               specifications: item.specifications
@@ -157,7 +162,9 @@ export default function EditRfqPage() {
         }
       }
       normalizedItems.push({
-        product_name: item.product_name.trim(),
+        ...(item.product_id
+          ? { product_id: item.product_id }
+          : { product_name: item.product_name.trim() }),
         required_quantity: quantity,
         ...(item.unit.trim() ? { unit: item.unit.trim() } : {}),
         ...(specifications ? { specifications } : {}),
@@ -272,7 +279,7 @@ export default function EditRfqPage() {
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField label="Product name" required>
-                  <Input value={item.product_name} onChange={(event) => updateItem(index, "product_name", event.target.value)} />
+                  <Input value={item.product_name} disabled={Boolean(item.product_id)} onChange={(event) => updateItem(index, "product_name", event.target.value)} />
                 </FormField>
                 <FormField label="Required quantity" required>
                   <Input type="number" min="0" step="any" value={item.required_quantity} onChange={(event) => updateItem(index, "required_quantity", event.target.value)} />

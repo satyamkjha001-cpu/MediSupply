@@ -1,34 +1,28 @@
-
-import { apiClient } from "@/lib/api/client";
-import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { getOrganizations } from "@/features/organizations/services/organization.service";
+import { getPendingVerifications } from "@/features/organizations/services/verification.service";
+import { getSuppliers } from "@/features/suppliers/services/supplier.service";
+import type { PendingVerification } from "@/types/organization";
 
-import type { Supplier } from "@/types/supplier";
-import type { ApiCollectionResponse } from "@/types/api";
-
+/** Each value is null when its request failed. */
 export interface AdminDashboardData {
   organizationCount: number | null;
-  suppliers: Supplier[] | null;
+  approvedSupplierCount: number | null;
+  pendingVerifications: PendingVerification[] | null;
 }
 
 export async function getAdminDashboardData(): Promise<AdminDashboardData> {
-  const [organizationsResult, suppliersResult] = await Promise.allSettled([
+  const [organizations, suppliers, pending] = await Promise.allSettled([
     getOrganizations(),
-
-    apiClient.get<ApiCollectionResponse<Supplier>>(
-      API_ENDPOINTS.suppliers.base,
-    ),
+    getSuppliers(),
+    getPendingVerifications(),
   ]);
 
   return {
     organizationCount:
-      organizationsResult.status === "fulfilled"
-        ? organizationsResult.value.length
-        : null,
-
-    suppliers:
-      suppliersResult.status === "fulfilled"
-        ? suppliersResult.value.data
-        : null,
+      organizations.status === "fulfilled" ? organizations.value.length : null,
+    approvedSupplierCount:
+      suppliers.status === "fulfilled" ? suppliers.value.length : null,
+    pendingVerifications:
+      pending.status === "fulfilled" ? pending.value : null,
   };
 }

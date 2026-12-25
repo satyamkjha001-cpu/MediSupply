@@ -1,5 +1,7 @@
 
-import { Suspense } from "react";
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -17,25 +19,13 @@ import {
 } from "@/components/ui/card";
 
 import { PageHeader } from "@/components/common/page-header";
-import { getDashboardStats } from "@/features/dashboard/services/dashboard.service";
-
-type Stat = {
-  count: number | null;
-  error?: boolean | string | null;
-};
-
-const EMPTY_STAT: Stat = {
-  count: null,
-  error: true,
-};
+import { useAuth } from "@/contexts/auth-context";
+import {
+  getDashboardStats,
+  type DashboardStats,
+} from "@/features/dashboard/services/dashboard.service";
 
 const quickActions = [
-  {
-    label: "Browse RFQs",
-    description: "Open the RFQ workspace",
-    href: "/j",
-    icon: ClipboardList,
-  },
   {
     label: "Explore products",
     description: "Open the product catalog",
@@ -51,6 +41,27 @@ const quickActions = [
 ];
 
 export default function DashboardPage() {
+  const { user } = useAuth();
+  const role = user?.platform_role;
+  // Buyers manage their own RFQs; suppliers discover published ones.
+  const rfqHref =
+    role === "buyer"
+      ? "/dashboard/rfqs"
+      : role === "supplier"
+        ? "/dashboard/rfqs/discover"
+        : null;
+  const actions = rfqHref
+    ? [
+        {
+          label: "Browse RFQs",
+          description: "Open the RFQ workspace",
+          href: rfqHref,
+          icon: ClipboardList,
+        },
+        ...quickActions,
+      ]
+    : quickActions;
+
   return (
     <div className="space-y-7">
       <PageHeader
@@ -58,22 +69,20 @@ export default function DashboardPage() {
         title="Dashboard"
         description="An overview of your product catalog, suppliers, and organizations."
         actions={
-          <Link
-            href="/dashboard/rfqs"
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
-          >
-            View RFQs
-            <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
-          </Link>
+          rfqHref && (
+            <Link
+              href={rfqHref}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+            >
+              View RFQs
+              <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
+            </Link>
+          )
         }
       />
 
-      {/* Database requests are isolated inside this Suspense boundary. */}
-      <Suspense fallback={<DashboardMetricsFallback />}>
-        <DashboardMetrics />
-      </Suspense>
+      <DashboardMetrics />
 
-      {/* Static content does not need to wait for the database. */}
       <Card>
         <CardHeader>
           <CardTitle>Quick actions</CardTitle>
@@ -83,7 +92,7 @@ export default function DashboardPage() {
         </CardHeader>
 
         <CardContent className="space-y-2 p-3 sm:p-4">
-          {quickActions.map((action) => {
+          {actions.map((action) => {
             const Icon = action.icon;
 
             return (
@@ -119,34 +128,45 @@ export default function DashboardPage() {
   );
 }
 
-// This async server component performs the database/API requests.
-async function DashboardMetrics() {
-  let stats: Partial<
-    Record<"products" | "suppliers" | "organizations", Stat>
-  > = {};
+// Loaded in the browser: the session cookie is not available to server code.
+function DashboardMetrics() {
+  const { user } = useAuth();
+  const role = user?.platform_role;
+  const [stats, setStats] = useState<DashboardStats | null>(null);
 
-  try {
-    stats = await getDashboardStats();
-  } catch (error) {
-    console.error("Failed to load dashboard stats:", error);
-  }
+  useEffect(() => {
+    if (!role) return;
+    let active = true;
+    void getDashboardStats(role).then((result) => {
+      if (active) setStats(result);
+    });
+    return () => {
+      active = false;
+    };
+  }, [role]);
+
+  if (!stats) return <DashboardMetricsFallback />;
 
   const metrics = [
     {
       label: "Catalog products",
-      ...(stats.products ?? EMPTY_STAT),
+      ...stats.products,
       icon: Package,
       tone: "bg-amber-50 text-amber-800",
     },
+    ...(stats.suppliers
+      ? [
+          {
+            label: "Supplier partners",
+            ...stats.suppliers,
+            icon: Truck,
+            tone: "bg-teal-50 text-teal-700",
+          },
+        ]
+      : []),
     {
-      label: "Supplier partners",
-      ...(stats.suppliers ?? EMPTY_STAT),
-      icon: Truck,
-      tone: "bg-teal-50 text-teal-700",
-    },
-    {
-      label: "Organizations",
-      ...(stats.organizations ?? EMPTY_STAT),
+      label: role === "admin" ? "Organizations" : "Your organizations",
+      ...stats.organizations,
       icon: Building2,
       tone: "bg-sky-50 text-sky-700",
     },
