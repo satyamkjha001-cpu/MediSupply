@@ -14,6 +14,7 @@ import {
     forbidden,
     notFound
 } from '../../../utils/error.utils.js';
+import { createPurchaseOrder } from '../../purchase-orders/services/purchase-order.service.js';
 import {
     findNewerVersionQuery,
     findSupplierQuotationByRfqQuery,
@@ -1158,8 +1159,8 @@ const getDecidableVersion = async (client, quotationId, versionId) => {
     return result.rows[0];
 };
 
-// Records the decision, awards the RFQ and notifies the supplier in a single
-// transaction. The RFQ lock and a unique index allow only one active award.
+// Records the decision, awards the RFQ, creates the purchase order and notifies
+// the supplier in a single transaction. The RFQ lock and a unique index allow only one active award.
 export const acceptQuotationVersionService = async (
     rfqId,
     quotationId,
@@ -1265,18 +1266,38 @@ export const acceptQuotationVersionService = async (
             oldValues: JSON.stringify(version),
             newValues: JSON.stringify(decision.rows[0])
         });
+
+        const purchaseOrder = await createPurchaseOrder(
+            client,
+            award.rows[0].id
+        );
+        await recordActivity(client, {
+            actorUserId: userId,
+            organizationId: rfq.buyer_organization_id,
+            rfqId,
+            action: 'purchase_order.created',
+            newValues: JSON.stringify({
+                id: purchaseOrder.id,
+                order_number: purchaseOrder.order_number
+            })
+        });
         await notifyOrganizationUsers(
             client,
             version.supplier_organization_id,
             'quotation.accepted',
-            'Your submitted quotation was accepted.',
-            { rfqId: String(rfqId), quotationId: String(quotationId) }
+            `Your quotation was accepted. Purchase order ${purchaseOrder.order_number} was created.`,
+            {
+                rfqId: String(rfqId),
+                quotationId: String(quotationId),
+                purchaseOrderId: String(purchaseOrder.id)
+            }
         );
 
         await client.query('COMMIT');
         return {
             decision: decision.rows[0],
-            award: award.rows[0]
+            award: award.rows[0],
+            purchase_order: purchaseOrder
         };
     } catch (error) {
         await client.query('ROLLBACK').catch(() => {});

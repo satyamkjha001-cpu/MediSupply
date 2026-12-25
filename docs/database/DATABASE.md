@@ -118,7 +118,14 @@ The tables are `quotations`, `quotation_versions`, `quotation_items`, `quotation
 - A version moves from `draft` to `submitted`, and a submitted version can be `withdrawn` until it is decided.
 - Buyers can decide only on the latest version that is not a draft. Submitting a new version replaces the one before it, and withdrawing the latest does not bring an older one back. The API enforces this; there is no database constraint.
 - Accept and reject are stored in `quotation_decisions`, not in the version status. Each version can be decided once.
-- Accepting writes the decision, the award, the RFQ status, the audit entry and the notifications in one transaction.
+- Accepting writes the decision, the award, the RFQ status, the purchase order, the audit entries and the notifications in one transaction.
+
+#### Purchase orders
+
+- Accepting a quotation is the only way to create an order. Each award has exactly one.
+- An order copies the products, quantities, prices, tax and delivery location, and never changes. Organization names and the RFQ title are read live.
+- Totals are kept per currency and are never converted. Tax is rounded per line.
+- Orders have no status. Confirmation, delivery, payments and invoices are not implemented.
 
 ### 2.5 NDA and identity disclosure (not implemented)
 
@@ -155,7 +162,7 @@ The current NDA schema explicitly stores buyer and supplier organization IDs. Mu
 
 ## 3. Physical domain model
 
-The database contains 23 tables.
+The database contains 25 tables.
 
 | Domain | Tables |
 |---|---|

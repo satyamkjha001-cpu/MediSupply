@@ -13,6 +13,7 @@ import {
   Settings,
   ShieldCheck,
   Shield,
+  ShoppingCart,
   Truck,
   Users,
 } from "lucide-react";
@@ -183,6 +184,7 @@ const navigationIcons: Record<string, LucideIcon> = {
   Suppliers: Truck,
   RFQs: ClipboardList,
   Quotations: FileText,
+  Orders: ShoppingCart,
   Documents: FileText,
   NDA: Handshake,
   Administration: Shield,

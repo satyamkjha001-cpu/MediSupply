@@ -2,6 +2,7 @@
 -- PostgreSQL database dump
 --
 
+\restrict d8VBfIYKMnvoB1PeYgmfmOuHS1YEQel9S8Ok68fqdbGGpMMzDOb5wqesHtgGM2k
 
 -- Dumped from database version 18.3 (Debian 18.3-1.pgdg13+1)
 -- Dumped by pg_dump version 18.3 (Debian 18.3-1.pgdg13+1)
@@ -334,6 +335,70 @@ CREATE TABLE public.products (
 
 ALTER TABLE public.products ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.products_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: purchase_order_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_order_items (
+    id bigint NOT NULL,
+    purchase_order_id bigint NOT NULL,
+    product_name character varying(255) NOT NULL,
+    unit character varying(50),
+    specifications jsonb,
+    quantity numeric(14,3) NOT NULL,
+    unit_price numeric(14,2) NOT NULL,
+    currency character(3) NOT NULL,
+    tax_percent numeric(5,2) DEFAULT 0 NOT NULL,
+    lead_time_days integer,
+    CONSTRAINT purchase_order_items_quantity_check CHECK ((quantity > (0)::numeric)),
+    CONSTRAINT purchase_order_items_unit_price_check CHECK ((unit_price >= (0)::numeric))
+);
+
+
+--
+-- Name: purchase_order_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_order_items ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.purchase_order_items_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: purchase_orders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_orders (
+    id bigint NOT NULL,
+    rfq_award_id bigint NOT NULL,
+    buyer_organization_id bigint NOT NULL,
+    supplier_organization_id bigint NOT NULL,
+    created_by bigint NOT NULL,
+    delivery_location text,
+    notes text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: purchase_orders_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_orders ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.purchase_orders_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -864,6 +929,30 @@ ALTER TABLE ONLY public.products
 
 
 --
+-- Name: purchase_order_items purchase_order_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_order_items
+    ADD CONSTRAINT purchase_order_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: purchase_orders purchase_orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_orders
+    ADD CONSTRAINT purchase_orders_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: purchase_orders purchase_orders_rfq_award_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_orders
+    ADD CONSTRAINT purchase_orders_rfq_award_id_key UNIQUE (rfq_award_id);
+
+
+--
 -- Name: quotation_decisions quotation_decisions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1147,6 +1236,27 @@ CREATE INDEX notifications_recipient_unread_idx ON public.notifications USING bt
 
 
 --
+-- Name: purchase_order_items_order_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_order_items_order_idx ON public.purchase_order_items USING btree (purchase_order_id);
+
+
+--
+-- Name: purchase_orders_buyer_created_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_orders_buyer_created_idx ON public.purchase_orders USING btree (buyer_organization_id, created_at DESC);
+
+
+--
+-- Name: purchase_orders_supplier_created_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_orders_supplier_created_idx ON public.purchase_orders USING btree (supplier_organization_id, created_at DESC);
+
+
+--
 -- Name: quotation_decisions_quotation_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1300,6 +1410,46 @@ ALTER TABLE ONLY public.organization_verifications
 
 ALTER TABLE ONLY public.organization_verifications
     ADD CONSTRAINT organization_verifications_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_order_items purchase_order_items_purchase_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_order_items
+    ADD CONSTRAINT purchase_order_items_purchase_order_id_fkey FOREIGN KEY (purchase_order_id) REFERENCES public.purchase_orders(id);
+
+
+--
+-- Name: purchase_orders purchase_orders_buyer_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_orders
+    ADD CONSTRAINT purchase_orders_buyer_organization_id_fkey FOREIGN KEY (buyer_organization_id) REFERENCES public.organizations(id);
+
+
+--
+-- Name: purchase_orders purchase_orders_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_orders
+    ADD CONSTRAINT purchase_orders_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_orders purchase_orders_rfq_award_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_orders
+    ADD CONSTRAINT purchase_orders_rfq_award_id_fkey FOREIGN KEY (rfq_award_id) REFERENCES public.rfq_awards(id);
+
+
+--
+-- Name: purchase_orders purchase_orders_supplier_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_orders
+    ADD CONSTRAINT purchase_orders_supplier_organization_id_fkey FOREIGN KEY (supplier_organization_id) REFERENCES public.organizations(id);
 
 
 --
@@ -1498,4 +1648,5 @@ ALTER TABLE ONLY public.user_tokens
 -- PostgreSQL database dump complete
 --
 
+\unrestrict d8VBfIYKMnvoB1PeYgmfmOuHS1YEQel9S8Ok68fqdbGGpMMzDOb5wqesHtgGM2k
 

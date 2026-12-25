@@ -11,6 +11,7 @@
 - `server/src/modules/suppliers/`: supplier profiles and listings.
 - `server/src/modules/rfqs/`: RFQs, invitations, discovery and notifications.
 - `server/src/modules/quotations/`: quotations, versions, decisions and awards.
+- `server/src/modules/purchase-orders/`: orders created from accepted quotations.
 
 Every module uses the same subfolders, creating only those it needs: `routes/`,
 `controllers/`, `services/`, `validators/`, `queries/` and `middleware/`. Module

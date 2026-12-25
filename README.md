@@ -16,7 +16,7 @@ and accept the best one.
    privately to invited ones.
 4. Suppliers draft a quotation and submit it. They can revise it later.
 5. The buyer compares the submitted quotations and accepts one, which awards the
-   RFQ.
+   RFQ and creates a purchase order.
 
 There are three kinds of account:
 

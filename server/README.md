@@ -29,6 +29,7 @@ src/modules/              One folder per business area
 | `suppliers` | Supplier profiles and their product listings |
 | `rfqs` | RFQs, invitations, supplier discovery, notifications |
 | `quotations` | Quotations, versions, decisions and awards |
+| `purchase-orders` | Orders, created when a quotation is accepted |
 | `health` | Health check |
 
 ## How a request is handled

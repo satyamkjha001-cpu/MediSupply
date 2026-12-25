@@ -4,6 +4,7 @@ import type { ApiSuccessResponse } from "@/types/api";
 import type { ResourceId } from "@/types/common";
 import type {
   CreateQuotationPayload,
+  QuotationAcceptance,
   QuotationComparison,
   QuotationCreated,
   QuotationDecision,
@@ -125,8 +126,8 @@ export async function acceptQuotation(
   quotationId: ResourceId,
   quotationVersionId: ResourceId,
   reason?: string
-): Promise<unknown> {
-  const response = await apiClient.post<ApiSuccessResponse<unknown>>(
+): Promise<QuotationAcceptance> {
+  const response = await apiClient.post<ApiSuccessResponse<QuotationAcceptance>>(
     API_ENDPOINTS.quotations.accept(rfqId, quotationId),
     { quotation_version_id: quotationVersionId, reason }
   );

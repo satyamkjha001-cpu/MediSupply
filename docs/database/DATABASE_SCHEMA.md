@@ -12,13 +12,13 @@ live database is correct and this file must be updated.
 
 | Object | Count |
 |---|---:|
-| Tables | 23 |
-| Columns | 199 |
-| Primary keys | 23 |
-| Foreign keys | 40 |
-| Unique constraints | 17 |
-| Check constraints | 22 |
-| Indexes | 57 (23 primary key, 17 unique constraint, 17 additional) |
+| Tables | 25 |
+| Columns | 217 |
+| Primary keys | 25 |
+| Foreign keys | 45 |
+| Unique constraints | 18 |
+| Check constraints | 24 |
+| Indexes | 63 (25 primary key, 18 unique constraint, 20 additional) |
 | Views, functions, triggers, enum types | 0 |
 
 Every table has a `bigint GENERATED ALWAYS AS IDENTITY` primary key named `id`,
@@ -45,6 +45,8 @@ referenced rows cannot be deleted while children exist. The one exception is
 | Quotations and awards | [`quotation_items`](#quotation_items) | Offered quantity, price, tax and lead time per RFQ item |
 | Quotations and awards | [`quotation_decisions`](#quotation_decisions) | Buyer accept/reject decision per quotation version |
 | Quotations and awards | [`rfq_awards`](#rfq_awards) | Award of an RFQ to a quotation version |
+| Purchase orders | [`purchase_orders`](#purchase_orders) | The order created when a quotation is accepted |
+| Purchase orders | [`purchase_order_items`](#purchase_order_items) | Copied products, quantities, prices and tax of an order |
 | NDA and documents | [`nda_agreements`](#nda_agreements) | Organization-level or RFQ-level NDAs (no application code uses it yet) |
 | NDA and documents | [`documents`](#documents) | Metadata and storage key of private files |
 | NDA and documents | [`document_links`](#document_links) | Links a document to an application entity |
@@ -350,6 +352,47 @@ Award of an RFQ to a quotation version.
 | awarded_at | timestamptz | NN | `CURRENT_TIMESTAMP` | — |
 
 - Check: `status` is one of `awarded`, `revoked`
+
+### purchase_orders
+
+The order created when a quotation is accepted.
+
+| Column | Type | Null | Default | References |
+|---|---|---|---|---|
+| id | bigint | NN | Identity | — |
+| rfq_award_id | bigint | NN | — | `rfq_awards.id` |
+| buyer_organization_id | bigint | NN | — | `organizations.id` |
+| supplier_organization_id | bigint | NN | — | `organizations.id` |
+| created_by | bigint | NN | — | `users.id` |
+| delivery_location | text | NULL | — | — |
+| notes | text | NULL | — | — |
+| created_at | timestamptz | NN | `CURRENT_TIMESTAMP` | — |
+
+- Unique: `(rfq_award_id)`, so an award has at most one order
+- Index: `(buyer_organization_id, created_at DESC)`
+- Index: `(supplier_organization_id, created_at DESC)`
+- The order number, such as `PO-000012`, is built from `id` and is not stored.
+
+### purchase_order_items
+
+Copied products, quantities, prices and tax of an order.
+
+| Column | Type | Null | Default | References |
+|---|---|---|---|---|
+| id | bigint | NN | Identity | — |
+| purchase_order_id | bigint | NN | — | `purchase_orders.id` |
+| product_name | varchar(255) | NN | — | — |
+| unit | varchar(50) | NULL | — | — |
+| specifications | jsonb | NULL | — | — |
+| quantity | numeric(14,3) | NN | — | — |
+| unit_price | numeric(14,2) | NN | — | — |
+| currency | char(3) | NN | — | — |
+| tax_percent | numeric(5,2) | NN | `0` | — |
+| lead_time_days | integer | NULL | — | — |
+
+- Check: `quantity > 0`
+- Check: `unit_price >= 0`
+- Index: `(purchase_order_id)`
 
 ### nda_agreements
 

@@ -131,6 +131,12 @@ export const API_ENDPOINTS = {
     reject: (rfqId: ResourceId, quotationId: ResourceId) =>
       `/rfqs/${rfqId}/quotations/${quotationId}/reject`,
   },
+  /** Purchase orders. Created by the API when a quotation is accepted. */
+  purchaseOrders: {
+    list: (page = 1, limit = 10) =>
+      `/purchase-orders?page=${page}&limit=${limit}`,
+    byId: (id: ResourceId) => `/purchase-orders/${id}`,
+  },
   notifications: {
     base: "/notifications",
     markRead: (id: ResourceId) => `/notifications/${id}/read`,

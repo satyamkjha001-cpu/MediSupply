@@ -27,6 +27,7 @@ export const dashboardNavItems: NavItem[] = [
   { label: "RFQ Discovery", href: "/dashboard/rfqs/discover", section: "Workspace", requiredRoles: ["supplier"] },
   { label: "Notifications", href: "/dashboard/notifications", section: "Account" },
   { label: "Quotations", href: "/dashboard/quotations", section: "Workspace", requiredRoles: ["buyer", "supplier"] },
+  { label: "Orders", href: "/dashboard/orders", section: "Workspace", requiredRoles: ["buyer", "supplier"] },
   {
     label: "Administration",
     href: "/admin",

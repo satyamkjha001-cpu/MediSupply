@@ -29,7 +29,7 @@ UPDATE users SET platform_role = 'admin' WHERE email = '<admin email>';
 ## 2. Migrations
 
 The files are in `server/db/migrations/`. All are additive and safe to re-run.
-The local development database contains all five.
+The local development database contains all six.
 
 | File | Change |
 |---|---|
@@ -38,6 +38,7 @@ The local development database contains all five.
 | `20261209_add_quotation_decisions.sql` | Adds `quotation_decisions`, two indexes and the one-active-award-per-RFQ index |
 | `20261225_add_account_tokens.sql` | Adds `user_tokens` and `users.password_changed_at` |
 | `20261225_add_rate_limits.sql` | Adds `rate_limits` |
+| `20261225_add_purchase_orders.sql` | Adds `purchase_orders` and `purchase_order_items`. RFQs awarded earlier do not get an order |
 
 The original 19 tables were created before migrations existed, so no migration
 file creates them. `schema.sql` is the only repository source for them. Staging

@@ -77,6 +77,19 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
                 [rfqCleanupIds.length > 0 ? rfqCleanupIds : [-1]]
             );
             await cleanup.query(
+                `DELETE FROM purchase_order_items
+                 WHERE purchase_order_id IN (
+                    SELECT id FROM purchase_orders
+                    WHERE buyer_organization_id = ANY($1::bigint[])
+                 )`,
+                [organizationCleanupIds.length > 0 ? organizationCleanupIds : [-1]]
+            );
+            await cleanup.query(
+                `DELETE FROM purchase_orders
+                 WHERE buyer_organization_id = ANY($1::bigint[])`,
+                [organizationCleanupIds.length > 0 ? organizationCleanupIds : [-1]]
+            );
+            await cleanup.query(
                 `DELETE FROM rfq_awards
                  WHERE rfq_id = ANY($1::bigint[])`,
                 [rfqCleanupIds.length > 0 ? rfqCleanupIds : [-1]]
@@ -889,7 +902,15 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
                                 rfq_item_id: publicItemIds[0],
                                 offered_quantity: 100,
                                 unit_price: 9,
-                                currency: 'INR'
+                                currency: 'INR',
+                                tax_percent: 12.5,
+                                lead_time_days: 7
+                            },
+                            {
+                                rfq_item_id: publicItemIds[1],
+                                offered_quantity: 0.333,
+                                unit_price: 10,
+                                currency: 'USD'
                             }
                         ]
                     }
@@ -963,6 +984,70 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
                 assert.equal(rfq.rows[0].status, 'awarded');
             } finally {
                 db.release();
+            }
+        });
+
+        await t.test('accepting creates one purchase order that only its parties can see', async () => {
+            const list = async (user) => {
+                const response = await makeRequest(baseUrl, '/api/purchase-orders', { user });
+                assert.equal(response.status, 200);
+                return response.json();
+            };
+            // Two buyers clicked Accept at once, but only one order may exist.
+            const { data: orders, pagination } = await list(users.buyerA);
+            assert.equal(pagination.total, 1);
+            const [order] = orders;
+            assert.match(order.order_number, /^PO-\d{6,}$/);
+            assert.equal(order.rfq_id, publicRfqId);
+            assert.deepEqual(order.totals, [
+                { currency: 'INR', subtotal: '900.00', tax: '112.50', total: '1012.50' },
+                { currency: 'USD', subtotal: '3.33', tax: '0.00', total: '3.33' }
+            ]);
+            assert.equal((await list(users.supplierB)).data[0].id, order.id);
+            assert.equal((await list(users.supplierA)).pagination.total, 0);
+            assert.equal((await list(users.buyerB)).pagination.total, 0);
+
+            const path = `/api/purchase-orders/${order.id}`;
+            for (const [user, status] of [
+                [users.buyerA, 200], [users.supplierB, 200],
+                [users.supplierA, 404], [users.buyerB, 404], [undefined, 401]
+            ]) {
+                assert.equal((await makeRequest(baseUrl, path, { user })).status, status);
+            }
+            assert.equal(
+                (await makeRequest(baseUrl, '/api/purchase-orders/abc', { user: users.buyerA })).status,
+                400
+            );
+
+            // The order is a copy: later changes to the RFQ item do not alter it.
+            await dbPool.query(
+                `UPDATE rfq_items SET product_name = 'Renamed' WHERE id = $1`,
+                [publicItemIds[0]]
+            );
+            const detail = (await (await makeRequest(baseUrl, path, { user: users.supplierB })).json()).data;
+            assert.equal(detail.items.length, 2);
+            assert.notEqual(detail.items[0].product_name, 'Renamed');
+            assert.equal(Number(detail.items[0].quantity), 100);
+            assert.equal(detail.items[0].lead_time_days, 7);
+
+            const notified = await dbPool.query(
+                `SELECT payload FROM notifications
+                 WHERE recipient_user_id = $1 AND type = 'quotation.accepted'`,
+                [users.supplierB.id]
+            );
+            assert.equal(notified.rows[0].payload.purchaseOrderId, order.id);
+
+            // Ordinary buyer members cannot see prices, as with quotations.
+            const setRole = (role) => dbPool.query(
+                `UPDATE organization_members SET membership_role = $3
+                 WHERE organization_id = $1 AND user_id = $2`,
+                [organizations.buyerA, users.buyerA.id, role]
+            );
+            await setRole('member');
+            try {
+                assert.equal((await makeRequest(baseUrl, path, { user: users.buyerA })).status, 404);
+            } finally {
+                await setRole('owner');
             }
         });
 

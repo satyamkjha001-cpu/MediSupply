@@ -36,6 +36,7 @@ host-only.
 | Suppliers | `suppliers/` | Supplier profiles and product listings |
 | RFQ | `rfqs/` | RFQs, invitations, discovery, activity, notifications |
 | Quotations | `quotations/` | Quotations, versions, decisions, awards |
+| Purchase orders | `purchase-orders/` | Orders created from accepted quotations |
 
 The buyer directory, NDA, general documents, audit queries, webhooks and Zoho have no code yet.
 

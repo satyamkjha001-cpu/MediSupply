@@ -97,6 +97,11 @@ export interface QuotationComparison {
   offered_item_count: number;
 }
 
+/** The part of the accept response the page uses. */
+export interface QuotationAcceptance {
+  purchase_order: { id: ResourceId; order_number: string };
+}
+
 export interface QuotationDecision {
   id: ResourceId;
   rfq_id: ResourceId;

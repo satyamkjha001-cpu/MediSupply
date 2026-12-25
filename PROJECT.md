@@ -150,7 +150,7 @@ Refer to `ARCHITECTURE.md` for the detailed architecture.
 
 PostgreSQL is the primary relational database.
 
-The database has 23 tables covering users, organizations, products, RFQs,
+The database has 25 tables covering users, organizations, products, RFQs,
 quotations, NDAs, documents, notifications, audit logs and integrations.
 
 Refer to [docs/database](docs/database/DATABASE.md) for the design and full schema.

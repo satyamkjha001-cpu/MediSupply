@@ -134,6 +134,17 @@ Buyers never receive `draft` versions; a quotation that was never submitted
 returns `404` to them. When editing or revising, `null` clears `notes` or
 `valid_until`, and leaving a field out keeps its value.
 
+## Purchase orders
+
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| GET | `/purchase-orders?page=&limit=` | Signed in | Orders of the user's organizations, newest first |
+| GET | `/purchase-orders/:id` | Buyer owner or admin, approved supplier member, or platform admin | Read with items |
+
+Accepting a quotation creates the order and returns it as `purchase_order`. There
+is no endpoint to create, change or delete one. Amounts are strings, and `totals`
+has one entry per currency.
+
 ## Notifications
 
 | Method | Endpoint | Access | Purpose |

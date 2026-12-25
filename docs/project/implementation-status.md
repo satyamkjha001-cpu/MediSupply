@@ -16,6 +16,7 @@
   discovery, activity history and in-app notifications, with frontend pages.
 - Quotation drafts, revisions, submit, withdraw, comparison, accept, reject and
   awards, with a frontend page.
+- Purchase orders created when a quotation is accepted, with list and detail pages.
 
 ## Partially implemented
 
@@ -25,11 +26,12 @@
   reset return `503` in production.
 - **Supplier pages:** buyers see a list only; no profile or listing pages.
 - **Browser testing:** the main buyer, supplier and admin pages were checked by
-  hand. Accepting and rejecting were not, and there are no automated browser tests.
+  hand. Rejecting was not, and there are no automated browser tests.
 
 ## Not implemented
 
 - Buyer directory API.
+- Order confirmation, delivery, payments and invoices.
 - NDA management and supplier identity masking.
 - General document management and audit-log queries.
 - Webhooks and Zoho.
@@ -38,7 +40,7 @@
 
 ## Verification on 2026-12-25
 
-- `cd server && npm test`: 66 passed, 0 failed.
+- `cd server && npm test`: 67 passed, 0 failed.
 - `cd frontend && npx tsc --noEmit`, `npm run lint`, `npm run build`: passed.
 - [schema.sql](../database/schema.sql) was loaded into an empty PostgreSQL 18
   database and matched the development schema.
