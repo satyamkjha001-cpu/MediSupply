@@ -90,7 +90,7 @@ The shared product identity belongs in `products`. Supplier-specific commercial 
 3. The buyer can publish it publicly or restrict it to invited suppliers.
 4. Private RFQs use supplier invitations.
 5. Eligible suppliers review the RFQ and submit quotations.
-6. Buyers compare quotation versions.
+6. Buyers compare each supplier's latest submitted version.
 7. The buyer accepts one submitted version, which awards the RFQ, or rejects versions individually.
 
 Status changes enforced by the application:
@@ -116,6 +116,7 @@ An RFQ belongs to a buyer organization and is created by a user.
 The tables are `quotations`, `quotation_versions`, `quotation_items`, `quotation_decisions` and `rfq_awards`.
 
 - A version moves from `draft` to `submitted`, and a submitted version can be `withdrawn` until it is decided.
+- Buyers can decide only on the latest version that is not a draft. Submitting a new version replaces the one before it, and withdrawing the latest does not bring an older one back. The API enforces this; there is no database constraint.
 - Accept and reject are stored in `quotation_decisions`, not in the version status. Each version can be decided once.
 - Accepting writes the decision, the award, the RFQ status, the audit entry and the notifications in one transaction.
 

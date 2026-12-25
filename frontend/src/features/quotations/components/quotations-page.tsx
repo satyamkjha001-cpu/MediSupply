@@ -40,6 +40,7 @@ import type {
   QuotationComparison,
   QuotationDecision,
   QuotationDetail,
+  QuotationVersion,
   RfqQuotationSummary,
 } from "@/types/quotation";
 
@@ -81,6 +82,101 @@ function validateQuotationItems(items: CreateQuotationItemPayload[]): string | n
     }
   }
   return null;
+}
+
+// The latest version that was sent to the buyer. Drafts are still private.
+function getCurrentVersion(quotation: QuotationDetail) {
+  return quotation.versions
+    .filter((version) => version.status !== "draft")
+    .at(-1);
+}
+
+function describeOutcome(
+  rfqStatus: string,
+  version: QuotationVersion | undefined
+): string {
+  if (version?.decision === "accepted") {
+    return "Your quotation was accepted. The buyer awarded you this RFQ.";
+  }
+  if (version?.decision === "rejected") {
+    return "Your quotation was rejected.";
+  }
+  if (rfqStatus === "awarded") {
+    return "This RFQ was awarded to another supplier.";
+  }
+  return `This RFQ is ${rfqStatus}. No quotation was accepted.`;
+}
+
+// Read-only view for suppliers once quoting has ended. It shows the version the
+// buyer decided on, not a revision that was never submitted.
+function ClosedRfqSummary({
+  rfq,
+  quotation,
+}: {
+  rfq: Rfq;
+  quotation: QuotationDetail | null;
+}) {
+  const version = quotation ? getCurrentVersion(quotation) : undefined;
+  if (!version) {
+    return (
+      <EmptyState
+        title="No submitted quotation"
+        description={`This RFQ is ${rfq.status}, and this organization did not submit a quotation.`}
+      />
+    );
+  }
+  const accepted = version.decision === "accepted";
+  return (
+    <div className="space-y-4">
+      <p
+        role="status"
+        className={`rounded-lg border px-4 py-3 text-sm ${
+          accepted
+            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+            : "border-slate-200 bg-slate-50 text-slate-700"
+        }`}
+      >
+        {describeOutcome(rfq.status, version)}
+      </p>
+      <div>
+        <h3 className="text-sm font-semibold text-slate-900">
+          Your quotation (version {version.version_number})
+        </h3>
+        <p className="text-xs text-slate-500">
+          Submitted {formatDate(version.submitted_at)} · Valid until{" "}
+          {version.valid_until?.slice(0, 10) || "not provided"}
+        </p>
+      </div>
+      <div className="overflow-x-auto rounded-lg border border-slate-200">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-slate-50 text-xs text-slate-500">
+            <tr>
+              {["Item", "Quantity", "Unit price", "Tax", "Lead time"].map((label) => (
+                <th key={label} scope="col" className="px-3 py-2 font-medium">{label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 text-slate-700">
+            {(version.items || []).map((item) => (
+              <tr key={item.id}>
+                <td className="px-3 py-2">
+                  {rfq.items?.find((rfqItem) => String(rfqItem.id) === String(item.rfq_item_id))
+                    ?.product_name || `RFQ item ${item.rfq_item_id}`}
+                </td>
+                <td className="px-3 py-2">{Number(item.offered_quantity).toLocaleString()}</td>
+                <td className="px-3 py-2">{item.currency} {Number(item.unit_price).toLocaleString()}</td>
+                <td className="px-3 py-2">{Number(item.tax_percent ?? 0)}%</td>
+                <td className="px-3 py-2">
+                  {item.lead_time_days === null ? "Not provided" : `${item.lead_time_days} days`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {version.notes && <p className="text-sm text-slate-600">Notes: {version.notes}</p>}
+    </div>
+  );
 }
 
 // One page for both sides: suppliers write and submit offers, buyers compare and
@@ -240,7 +336,9 @@ export default function QuotationsPage() {
       setRfq(loadedRfq);
       if (existingQuotation) {
         restoreQuotation(existingQuotation, loadedRfq);
-        setNotice("Existing quotation restored.");
+        if (loadedRfq.status === "published") {
+          setNotice("Existing quotation restored.");
+        }
       } else {
         setNotes("");
         setValidUntil("");
@@ -487,6 +585,16 @@ export default function QuotationsPage() {
       await loadBuyerData();
       setNotice(`Quotation ${decision}ed.`);
     } catch (actionError) {
+      // The offer changed while it was on screen: show the current ones instead.
+      if (
+        actionError instanceof ApiError &&
+        [
+          "QUOTATION_VERSION_NOT_LATEST",
+          "QUOTATION_VERSION_NOT_SUBMITTED",
+        ].includes(actionError.errorCode)
+      ) {
+        await loadBuyerData();
+      }
       setError(actionError instanceof Error ? actionError.message : `Unable to ${decision} the quotation.`);
     } finally {
       setIsActing(false);
@@ -511,6 +619,9 @@ export default function QuotationsPage() {
         verification.status === "approved"
     )
   );
+
+  // The offer the buyer can act on; submitted versions before it were replaced.
+  const currentVersion = quotation ? getCurrentVersion(quotation) : undefined;
 
   return (
     <div className="space-y-6">
@@ -613,25 +724,30 @@ export default function QuotationsPage() {
                     </div>
                     <StatusBadge status={rfq.status} />
                   </div>
-                  {rfq.status !== "published" && (
-                    <ErrorState title="RFQ is not published" description="A supplier can only submit quotations for published RFQs." />
-                  )}
-                  <div className="grid gap-4">
-                    <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Quotation notes" disabled={isActing} />
-                    <Input type="date" value={validUntil} onChange={(event) => setValidUntil(event.target.value)} aria-label="Valid until" disabled={isActing} />
-                  </div>
-                  <div className="space-y-3">
-                    {items.map((item, index) => (
-                      <div key={item.rfq_item_id} className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-4">
-                        <p className="text-sm font-medium text-slate-700">{rfq.items?.find((rfqItem) => String(rfqItem.id) === String(item.rfq_item_id))?.product_name || `RFQ item ${item.rfq_item_id}`}</p>
-                        <Input type="number" min="0.001" step="0.001" value={item.offered_quantity} onChange={(event) => setItems((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, offered_quantity: Number(event.target.value) } : entry))} placeholder="Quantity" disabled={isActing} />
-                        <Input type="number" min="0" step="0.01" value={item.unit_price} onChange={(event) => setItems((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, unit_price: Number(event.target.value) } : entry))} placeholder="Unit price" disabled={isActing} />
-                        <Input value={item.currency} maxLength={3} onChange={(event) => setItems((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, currency: event.target.value.toUpperCase() } : entry))} placeholder="Currency" disabled={isActing} />
+                  {rfq.status !== "published" ? (
+                    <ClosedRfqSummary rfq={rfq} quotation={quotation} />
+                  ) : (
+                    <>
+                      <div className="grid gap-4">
+                        <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Quotation notes" disabled={isActing} />
+                        <Input type="date" value={validUntil} onChange={(event) => setValidUntil(event.target.value)} aria-label="Valid until" disabled={isActing} />
                       </div>
-                    ))}
-                  </div>
+                      <div className="space-y-3">
+                        {items.map((item, index) => (
+                          <div key={item.rfq_item_id} className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-4">
+                            <p className="text-sm font-medium text-slate-700">{rfq.items?.find((rfqItem) => String(rfqItem.id) === String(item.rfq_item_id))?.product_name || `RFQ item ${item.rfq_item_id}`}</p>
+                            <Input type="number" min="0.001" step="0.001" value={item.offered_quantity} onChange={(event) => setItems((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, offered_quantity: Number(event.target.value) } : entry))} placeholder="Quantity" disabled={isActing} />
+                            <Input type="number" min="0" step="0.01" value={item.unit_price} onChange={(event) => setItems((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, unit_price: Number(event.target.value) } : entry))} placeholder="Unit price" disabled={isActing} />
+                            <Input value={item.currency} maxLength={3} onChange={(event) => setItems((current) => current.map((entry, entryIndex) => entryIndex === index ? { ...entry, currency: event.target.value.toUpperCase() } : entry))} placeholder="Currency" disabled={isActing} />
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
                   {!quotation ? (
-                    <Button type="button" onClick={() => void createDraft()} disabled={isActing || rfq.status !== "published" || items.length === 0}>Create draft quotation</Button>
+                    rfq.status === "published" && (
+                      <Button type="button" onClick={() => void createDraft()} disabled={isActing || items.length === 0}>Create draft quotation</Button>
+                    )
                   ) : (
                     <div className="space-y-4">
                       <p className="text-sm text-slate-600">Quotation {quotation.id} · {quotation.supplier_organization_name}</p>
@@ -641,22 +757,27 @@ export default function QuotationsPage() {
                             <p className="font-medium text-slate-900">Version {version.version_number}</p>
                             <p className="text-xs text-slate-500">Updated {formatDate(version.created_at)}</p>
                           </div>
-                          <StatusBadge status={version.status} />
+                          {version.status === "submitted" && version.id !== currentVersion?.id ? (
+                            <span className="text-sm text-slate-500">Replaced by a later version</span>
+                          ) : (
+                            <StatusBadge status={version.decision || version.status} />
+                          )}
                           <div className="flex gap-2">
-                            {version.status === "draft" && (
+                            {rfq.status === "published" && version.status === "draft" && (
                               <>
                                 <Button type="button" variant="outline" onClick={() => void saveDraft(version.id)} disabled={isActing}>Save draft</Button>
                                 <Button type="button" onClick={() => void submitDraft(version.id)} disabled={isActing}>Submit</Button>
                               </>
                             )}
-                            {version.status === "submitted" && (
+                            {rfq.status === "published" && version.status === "submitted" && version.id === currentVersion?.id && !version.decision && (
                               <Button type="button" variant="outline" onClick={() => void withdrawDraft(version.id)} disabled={isActing}>Withdraw</Button>
                             )}
                           </div>
                         </div>
                       ))}
                       {rfq.status === "published" &&
-                        quotation.versions[quotation.versions.length - 1]?.status === "submitted" && (
+                        quotation.versions[quotation.versions.length - 1]?.status === "submitted" &&
+                        !quotation.versions[quotation.versions.length - 1]?.decision && (
                         <Button type="button" variant="outline" onClick={() => void reviseQuotation()} disabled={isActing}>Create revision</Button>
                       )}
                       {quotation.versions[quotation.versions.length - 1]?.status === "withdrawn" && (
@@ -694,7 +815,7 @@ export default function QuotationsPage() {
               )}
               {comparisons.length > 0 && (
                 <Card className="overflow-hidden">
-                  <div className="border-b border-slate-100 p-4"><h2 className="font-semibold text-slate-900">Submitted quotation comparison</h2></div>
+                  <div className="border-b border-slate-100 p-4"><h2 className="font-semibold text-slate-900">Current offers</h2></div>
                   <div className="divide-y divide-slate-100">
                     {comparisons.map((comparison) => {
                       const versionDecision = decisions.find(

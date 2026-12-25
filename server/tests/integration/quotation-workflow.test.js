@@ -635,6 +635,30 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
                 1
             );
 
+            // An unsent draft does not replace the current offer.
+            const compared = async () => {
+                const response = await makeRequest(
+                    baseUrl,
+                    `/api/rfqs/${publicRfqId}/quotations/compare`,
+                    { user: users.buyerA }
+                );
+                assert.equal(response.status, 200);
+                return (await response.json()).data.map((entry) => entry.version_number);
+            };
+            const decide = async (decision, versionId) => {
+                const response = await makeRequest(
+                    baseUrl,
+                    `/api/rfqs/${publicRfqId}/quotations/${quotation.id}/${decision}`,
+                    {
+                        user: users.buyerA,
+                        method: 'POST',
+                        body: { quotation_version_id: versionId }
+                    }
+                );
+                return [response.status, (await response.json()).errorCode];
+            };
+            assert.deepEqual(await compared(), [1]);
+
             const revisionItem = {
                 rfq_item_id: publicItemIds[0],
                 offered_quantity: 105,
@@ -672,12 +696,32 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
             );
             assert.equal(submitRevision.status, 200);
 
+            // The new version replaces the old price.
+            assert.deepEqual(await compared(), [2]);
+            for (const decision of ['accept', 'reject']) {
+                assert.deepEqual(
+                    await decide(decision, quotation.latest_version.id),
+                    [409, 'QUOTATION_VERSION_NOT_LATEST']
+                );
+            }
+
             const withdraw = await makeRequest(
                 baseUrl,
                 `/api/quotations/${quotation.id}/versions/${revisionBody.id}/withdraw`,
                 { user: users.supplierA, method: 'POST' }
             );
             assert.equal(withdraw.status, 200);
+
+            // Withdrawing the latest version does not bring the old price back.
+            assert.deepEqual(await compared(), []);
+            assert.deepEqual(
+                await decide('accept', quotation.latest_version.id),
+                [409, 'QUOTATION_VERSION_NOT_LATEST']
+            );
+            assert.deepEqual(
+                await decide('accept', revisionBody.id),
+                [409, 'QUOTATION_VERSION_NOT_SUBMITTED']
+            );
 
             const versions = await makeRequest(
                 baseUrl,
@@ -920,6 +964,123 @@ test('quotation lifecycle, revisions, decisions, awards, and authorization', asy
             } finally {
                 db.release();
             }
+        });
+
+        await t.test('suppliers can read, but not change, an RFQ they quoted on after it ends', async () => {
+            const statusFor = async (rfqId, user) =>
+                (await makeRequest(baseUrl, `/api/rfqs/${rfqId}`, { user })).status;
+            const mine = async (rfqId, user, organizationId) => {
+                const response = await makeRequest(
+                    baseUrl,
+                    `/api/rfqs/${rfqId}/quotations/mine?supplier_organization_id=${organizationId}`,
+                    { user }
+                );
+                assert.equal(response.status, 200);
+                return (await response.json()).data;
+            };
+
+            // The public RFQ is awarded to supplier B. Supplier A lost.
+            assert.equal(await statusFor(publicRfqId, users.supplierB), 200);
+            assert.equal(await statusFor(publicRfqId, users.supplierA), 200);
+            assert.equal(await statusFor(publicRfqId, users.buyerB), 404);
+
+            const won = await mine(publicRfqId, users.supplierB, organizations.supplierB);
+            assert.equal(won.rfq_status, 'awarded');
+            assert.equal(won.versions[0].decision, 'accepted');
+            const lost = await mine(publicRfqId, users.supplierA, organizations.supplierA);
+            assert.ok(lost.versions.every((version) => version.decision === null));
+
+            const versions = `/api/quotations/${won.id}/versions`;
+            const versionId = won.versions[0].id;
+            for (const [method, path] of [
+                ['PATCH', `${versions}/${versionId}`],
+                ['POST', versions],
+                ['POST', `${versions}/${versionId}/submit`],
+                ['POST', `${versions}/${versionId}/withdraw`]
+            ]) {
+                const response = await makeRequest(baseUrl, path, {
+                    user: users.supplierB,
+                    method,
+                    body: {
+                        items: [{
+                            rfq_item_id: publicItemIds[0],
+                            offered_quantity: 1,
+                            unit_price: 1,
+                            currency: 'INR'
+                        }]
+                    }
+                });
+                assert.equal(response.status, 409, `${method} ${path}`);
+            }
+
+            // Supplier A quoted on the private RFQ and was rejected; B was never
+            // invited. An invitation alone is not enough once the RFQ has ended.
+            const uninvolved = (await dbPool.query(
+                `INSERT INTO rfqs (buyer_organization_id, created_by, title, visibility,
+                                   status, currency)
+                 VALUES ($1, $2, 'Unquoted RFQ', 'private', 'closed', 'INR')
+                 RETURNING id`,
+                [organizations.buyerA, users.buyerA.id]
+            )).rows[0].id;
+            rfqIds.push(uninvolved);
+            await dbPool.query(
+                `INSERT INTO rfq_invitations (rfq_id, supplier_organization_id, invited_by)
+                 VALUES ($1, $2, $3)`,
+                [uninvolved, organizations.supplierA, users.buyerA.id]
+            );
+            assert.equal(await statusFor(uninvolved, users.supplierA), 404);
+            for (const status of ['closed', 'cancelled']) {
+                await dbPool.query('UPDATE rfqs SET status = $2 WHERE id = $1', [privateRfqId, status]);
+                assert.equal(await statusFor(privateRfqId, users.supplierA), 200);
+                assert.equal(await statusFor(privateRfqId, users.supplierB), 404);
+            }
+            const rejected = await mine(privateRfqId, users.supplierA, organizations.supplierA);
+            assert.equal(rejected.versions[0].decision, 'rejected');
+            assert.ok(!JSON.stringify(rejected).includes('Commercial terms rejected'));
+        });
+
+        await t.test('accepting while the supplier submits a new version has one winner', async () => {
+            const rfq = (await dbPool.query(
+                `INSERT INTO rfqs (buyer_organization_id, created_by, title, visibility,
+                                   status, currency, submission_deadline)
+                 VALUES ($1, $2, 'Race RFQ', 'public', 'published', 'INR', '2030-01-01')
+                 RETURNING id`,
+                [organizations.buyerA, users.buyerA.id]
+            )).rows[0];
+            rfqIds.push(rfq.id);
+            const item = (await dbPool.query(
+                `INSERT INTO rfq_items (rfq_id, product_name, required_quantity)
+                 VALUES ($1, 'Race item', 10) RETURNING id`,
+                [rfq.id]
+            )).rows[0];
+            const send = (path, user, body) =>
+                makeRequest(baseUrl, path, { user, method: 'POST', body });
+            const items = (price) => [{
+                rfq_item_id: item.id, offered_quantity: 10, unit_price: price, currency: 'INR'
+            }];
+
+            const first = (await (await send(
+                `/api/rfqs/${rfq.id}/quotations`,
+                users.supplierB,
+                { supplier_organization_id: organizations.supplierB, items: items(10) }
+            )).json()).data;
+            quotationIds.push(first.id);
+            const versions = `/api/quotations/${first.id}/versions`;
+            const firstId = first.latest_version.id;
+            assert.equal((await send(`${versions}/${firstId}/submit`, users.supplierB)).status, 200);
+            const second = (await (await send(
+                versions, users.supplierB, { items: items(12) }
+            )).json()).data;
+
+            const [accepted, submitted] = await Promise.all([
+                send(
+                    `/api/rfqs/${rfq.id}/quotations/${first.id}/accept`,
+                    users.buyerA,
+                    { quotation_version_id: firstId }
+                ),
+                send(`${versions}/${second.id}/submit`, users.supplierB)
+            ]);
+            assert.deepEqual([accepted.status, submitted.status].sort(), [200, 409]);
         });
 
         await t.test('invalid IDs and unauthenticated requests are rejected', async () => {

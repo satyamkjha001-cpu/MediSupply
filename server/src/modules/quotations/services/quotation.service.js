@@ -1,8 +1,9 @@
 // Quotations: what suppliers offer and how buyers decide.
 //
 // A supplier organization has one quotation per RFQ. Prices live in numbered
-// versions: draft -> submitted -> withdrawn. Buyers never see drafts. Accepting
-// a submitted version awards the RFQ and ends quoting.
+// versions: draft -> submitted -> withdrawn. Buyers never see drafts, and can
+// decide only on the latest submitted version. Accepting it awards the RFQ and
+// ends quoting.
 //
 // Writes run in a transaction and lock the RFQ row where its status matters.
 
@@ -14,6 +15,7 @@ import {
     notFound
 } from '../../../utils/error.utils.js';
 import {
+    findNewerVersionQuery,
     findSupplierQuotationByRfqQuery,
     getQuotationWithContextQuery,
     getQuotationVersionsQuery,
@@ -969,8 +971,8 @@ export const submitQuotationVersionService = async (
     }
 };
 
-// Withdraws one version only. Earlier submitted versions stay open, so the buyer
-// can still accept them.
+// Withdrawing the latest version withdraws the whole offer: the versions before
+// it were replaced and cannot be accepted either.
 export const withdrawQuotationVersionService = async (
     quotationId,
     versionId,
@@ -1102,7 +1104,7 @@ export const listRfqQuotationsService = async (
     }
 };
 
-// One row per submitted version, cheapest first.
+// Each supplier's current offer, cheapest first.
 export const compareRfqQuotationsService = async (
     rfqId,
     userId
@@ -1120,7 +1122,10 @@ export const compareRfqQuotationsService = async (
     }
 };
 
-const getSubmittedVersion = async (client, quotationId, versionId) => {
+// Loads and locks the version a buyer wants to decide on. It must be the
+// supplier's current offer: submitted, and not replaced by a later version. The
+// caller holds the RFQ lock, so no new version can be submitted in between.
+const getDecidableVersion = async (client, quotationId, versionId) => {
     const result = await client.query(
         `SELECT qv.*, q.rfq_id, q.supplier_organization_id
          FROM quotation_versions qv
@@ -1137,6 +1142,17 @@ const getSubmittedVersion = async (client, quotationId, versionId) => {
         throw conflict(
             'Only submitted quotation versions can be decided.',
             'QUOTATION_VERSION_NOT_SUBMITTED'
+        );
+    }
+
+    const newer = await client.query(
+        findNewerVersionQuery,
+        [quotationId, result.rows[0].version_number]
+    );
+    if (newer.rows.length > 0) {
+        throw conflict(
+            'The supplier has replaced or withdrawn this offer. Only their latest quotation can be decided.',
+            'QUOTATION_VERSION_NOT_LATEST'
         );
     }
     return result.rows[0];
@@ -1174,7 +1190,7 @@ export const acceptQuotationVersionService = async (
             throw notFound('Quotation not found.');
         }
 
-        const version = await getSubmittedVersion(
+        const version = await getDecidableVersion(
             client,
             quotationId,
             versionId
@@ -1301,7 +1317,7 @@ export const rejectQuotationVersionService = async (
             throw notFound('Quotation not found.');
         }
 
-        const version = await getSubmittedVersion(
+        const version = await getDecidableVersion(
             client,
             quotationId,
             versionId

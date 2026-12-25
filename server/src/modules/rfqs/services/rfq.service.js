@@ -138,9 +138,15 @@ export const getRfqByIdService = async (rfqId, userId, platformRole) => {
         throw notFound('RFQ not found.');
     }
 
-    // Suppliers see published RFQs only, and private ones only by invitation.
+    // Suppliers see published RFQs, and later only those they have a quotation
+    // for, so they can still read the outcome. Private ones need an invitation.
     const supplierAccess = await dbPool.query(
-        `SELECT 1
+        `SELECT EXISTS (
+                    SELECT 1
+                    FROM quotations q
+                    WHERE q.rfq_id = $3
+                      AND q.supplier_organization_id = om.organization_id
+                ) AS has_quotation
          FROM organization_members om
          JOIN organization_verifications ov
            ON ov.organization_id = om.organization_id
@@ -157,14 +163,14 @@ export const getRfqByIdService = async (rfqId, userId, platformRole) => {
                       AND i.supplier_organization_id = om.organization_id
                       AND i.status IN ('pending', 'accepted')
                 )
-           )
-         LIMIT 1`,
+           )`,
         [userId, rfq.visibility, rfqId]
     );
 
+    const hasQuotation = supplierAccess.rows.some((row) => row.has_quotation);
     if (
-        rfq.status === 'published' &&
-        supplierAccess.rows.length > 0
+        (rfq.status === 'published' && supplierAccess.rows.length > 0) ||
+        (rfq.status !== 'draft' && hasQuotation)
     ) {
         return rfq;
     }

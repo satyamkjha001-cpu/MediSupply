@@ -12,7 +12,6 @@
 ## Next
 
 - Connect a mail provider.
-- Decide whether only the latest quotation version can be accepted.
 - Add browser end-to-end tests.
 - Decide whether buyer approval is required before publishing an RFQ.
 - Configure private persistent document storage for production.

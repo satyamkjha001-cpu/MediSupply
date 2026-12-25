@@ -311,12 +311,12 @@ export default function RfqDetailsPage() {
                 Close
               </Button>
             )}
-            {user?.platform_role === "supplier" && rfq.status === "published" && (
+            {user?.platform_role === "supplier" && (
               <Link
                 href={`/dashboard/quotations?rfqId=${encodeURIComponent(rfq.id)}`}
                 className="inline-flex h-10 items-center rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
-                Respond with quotation
+                {rfq.status === "published" ? "Respond with quotation" : "View quotation"}
               </Link>
             )}
             {user?.platform_role === "buyer" &&

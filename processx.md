@@ -26,8 +26,8 @@ verified separately.
 | 5. Publish | Buyer | Publishes the RFQ. For private RFQs, invites approved suppliers. |
 | 6. Discover | Supplier | Approved suppliers see public RFQs and private RFQs they are invited to. |
 | 7. Quote | Supplier | Creates a draft with price, quantity, tax and lead time, then submits it. Can revise or withdraw it. |
-| 8. Compare | Buyer | Lists and compares submitted quotations. |
-| 9. Decide | Buyer | Accepts one version, which awards the RFQ, or rejects versions with an optional reason. |
+| 8. Compare | Buyer | Compares each supplier's latest submitted quotation. Older or withdrawn offers cannot be accepted. |
+| 9. Decide | Buyer | Accepts one version, which awards the RFQ, or rejects versions with an optional reason. The supplier is notified and can still open the RFQ and their quotation, read-only. |
 
 RFQ statuses are `draft`, `published`, `closed`, `cancelled` and `awarded`.
 Quotation version statuses are `draft`, `submitted` and `withdrawn`. Users get
@@ -45,7 +45,7 @@ are written to the audit log.
 | RFQ create, edit, publish, close, cancel | Done | Done |
 | Supplier RFQ discovery and invitations | Done | Done |
 | Quotations: create, revise, submit, withdraw | Done | Done |
-| Quotations: compare, accept, reject | Done | Done; accept and reject not yet tried in a browser |
+| Quotations: compare, accept, reject | Done | Done; reject not yet tried in a browser |
 | Notifications | Done | Done |
 | Product catalog | Done | Done; only admins can change it |
 | Supplier profiles and listings | Done | List of approved suppliers; no profile or listing pages |
@@ -162,7 +162,7 @@ Run on 2026-12-25:
 
 | Check | Result |
 |---|---|
-| `cd server && npm test` | 64 passed, 0 failed |
+| `cd server && npm test` | 66 passed, 0 failed |
 | `cd frontend && npx tsc --noEmit` | Passed |
 | `cd frontend && npm run lint` | Passed |
 | `cd frontend && npm run build` | Passed |
@@ -177,8 +177,9 @@ The integration tests need PostgreSQL running. They use the database in
   reset return `503` until one is added in `server/src/utils/mailer.js`.
 - Rate limits by IP address need a reverse proxy in front of Next.js and
   `TRUSTED_PROXIES` set. Without them only the per-account limits apply.
-- Withdrawing or replacing a submitted quotation leaves earlier submitted
-  versions open, so a buyer can still accept an older price.
+- Suppliers have no list of their own quotations. They reach an ended RFQ through
+  its decision notification or its ID.
+- Suppliers do not see the reason a buyer gives for a decision.
 - Buyers can create and publish RFQs before their organization is approved.
 - Buyers see supplier names on quotations. The planned identity masking needs
   the NDA module.
@@ -190,11 +191,10 @@ The integration tests need PostgreSQL running. They use the database in
 ## 12. Next steps
 
 1. Connect a mail provider.
-2. Decide whether only a supplier's latest quotation version can be accepted.
-3. Decide whether buyer approval is required before publishing an RFQ.
-4. Add browser end-to-end tests, including accepting a quotation.
-5. Configure production document storage.
-6. Build NDA management, including supplier identity masking.
+2. Decide whether buyer approval is required before publishing an RFQ.
+3. Add browser end-to-end tests, including accepting a quotation.
+4. Configure production document storage.
+5. Build NDA management, including supplier identity masking.
 
 More detail: [API](API_DOCUMENTATION.md), [architecture](ARCHITECTURE.md),
 [progress log](PROGRESS.md) and [roadmap](docs/project/roadmap.md).

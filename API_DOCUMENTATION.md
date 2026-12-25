@@ -106,7 +106,7 @@ seconds. See [the limits](docs/authentication-security.md#rate-limits).
 | POST | `/organizations/:organizationId/rfqs` | Buyer manager | Create a draft; each item has a `product_id` or a `product_name` |
 | GET | `/organizations/:organizationId/rfqs` | Buyer manager | List the organization's RFQs |
 | GET | `/rfqs/discovery` | Supplier or admin | Published RFQs open to a supplier organization |
-| GET | `/rfqs/:id` | Buyer member, eligible supplier or admin | Read with items |
+| GET | `/rfqs/:id` | Buyer member, eligible supplier or admin | Read with items. Once the RFQ is closed, cancelled or awarded, only suppliers with a quotation can read it |
 | PATCH | `/rfqs/:id` | Buyer manager | Edit a draft |
 | POST | `/rfqs/:id/publish`, `/close`, `/cancel` | Buyer manager | Change status |
 | POST | `/rfqs/:id/invitations` | Buyer manager | Invite an approved supplier to a private RFQ |
@@ -119,13 +119,13 @@ seconds. See [the limits](docs/authentication-security.md#rate-limits).
 | Method | Endpoint | Access | Purpose |
 |---|---|---|---|
 | POST | `/rfqs/:id/quotations` | Approved supplier member | Create a draft; not on the organization's own RFQ |
-| GET | `/rfqs/:id/quotations/mine?supplier_organization_id=` | Approved supplier member | Own quotation, or `null` |
+| GET | `/rfqs/:id/quotations/mine?supplier_organization_id=` | Approved supplier member | Own quotation, or `null`. Each version has the buyer's `decision` |
 | GET | `/quotations/:id`, `/quotations/:id/versions` | Supplier member, buyer manager or admin | Read with versions |
 | POST | `/quotations/:id/versions` | Approved supplier member | Create a revision |
 | PATCH | `/quotations/:id/versions/:versionId` | Approved supplier member | Edit a draft |
 | POST | `/quotations/:id/versions/:versionId/submit`, `/withdraw` | Approved supplier member | Submit or withdraw |
-| GET | `/rfqs/:id/quotations`, `/rfqs/:id/quotations/compare` | Buyer manager | List or compare |
-| POST | `/rfqs/:id/quotations/:quotationId/accept`, `/reject` | Buyer manager | Decide on `quotation_version_id`, with optional `reason` |
+| GET | `/rfqs/:id/quotations`, `/rfqs/:id/quotations/compare` | Buyer manager | List quotations, or compare each supplier's current offer |
+| POST | `/rfqs/:id/quotations/:quotationId/accept`, `/reject` | Buyer manager | Decide on `quotation_version_id`, with optional `reason`. `409 QUOTATION_VERSION_NOT_LATEST` if a later version was submitted or withdrawn |
 | GET | `/rfqs/:id/quotation-decisions` | Buyer manager | Decision history |
 
 Creating, editing, revising and submitting stop when the submission deadline passes.

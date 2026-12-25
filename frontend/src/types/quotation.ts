@@ -31,6 +31,8 @@ export interface QuotationVersion {
   submitted_at: string | null;
   created_by: ResourceId;
   created_at: string;
+  /** The buyer's decision on this version, once there is one. */
+  decision?: "accepted" | "rejected" | null;
   items?: QuotationItem[];
 }
 
